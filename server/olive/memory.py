@@ -129,7 +129,7 @@ class Memory:
             if len(text) > left[mine]:
                 if mine: left[False] = 0
                 left[mine] = 0; continue
-            left[mine] -= len(text); out.append((mine, at, "Them" if who == "Them" else "You (Olive)" if who == "Olive" else "Mabel", text))
+            left[mine] -= len(text); out.append((mine, at, "Them" if who == "Them" else "You (Olive)" if who == "Olive" else "Mabel" if who == "Mabel Marple" else who, text))
         return out[::-1]
     def board(self): return checklist()
     def update_board(self, claude, env, least=6):
@@ -147,7 +147,7 @@ class Memory:
         ask = f"The list so far:\n<list>\n{self.board() or '(none yet)'}\n</list>\n\nThe conversation since then:\n<conversation>\n" + "\n".join(parts) + "\n</conversation>\n\nWrite the updated list."
         r = subprocess.run([claude, "-p", "--model", "sonnet", "--effort", "medium", "--system-prompt", BOARD, "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--settings", KEEP, "--disable-slash-commands", "--no-session-persistence", "--output-format", "json"], input=ask, capture_output=True, text=True, encoding="utf-8", env=env, cwd=DATA, timeout=240, creationflags=subprocess.CREATE_NO_WINDOW)
         o = json.loads(r.stdout); o = next(x for x in reversed(o) if x.get("type") == "result") if isinstance(o, list) else o; text = str(o.get("result") or "").strip()
-        if o.get("is_error") or not text.startswith("# ") or len(text) > 9000: raise ValueError("the new list didn't look right, so the old one stays: " + text[:120])
+        if o.get("is_error") or not text.startswith("# ") or len(text) > 12000: raise ValueError("the new list didn't look right, so the old one stays: " + text[:120])
         OLD_NOTES.mkdir(exist_ok=True); LIST.is_file() and (OLD_NOTES / f"list-{time.strftime('%Y-%m-%d-%H%M%S')}.txt").write_text(LIST.read_text("utf-8-sig"), "utf-8"); LIST.write_text(SECRETS.sub("[a key, left out]", text) + "\n", "utf-8"); self.put("boarded", upto); u = o.get("usage") or {}; return u.get("input_tokens", 0) + u.get("cache_creation_input_tokens", 0) + u.get("output_tokens", 0)
     def back_up(self):
         with self.lock:

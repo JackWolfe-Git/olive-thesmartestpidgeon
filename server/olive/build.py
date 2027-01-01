@@ -1,12 +1,14 @@
 """Joins the birds and room (puppet folder) with Olive's feelings and the chat code. Run it after changing any of them."""
-import pathlib, re, sys
+import base64, json, pathlib, re, sys
 d = pathlib.Path(__file__).parent; src = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else d; p = d.parent / "puppet"; t = (p / "talk-template.html").read_text("utf-8")
 def sub(a, b):
     global t
     assert t.count(a) == 1, (t.count(a), a); t = t.replace(a, b)
 birds = (p / "birds.json").read_text("utf-8")
 sub("SCENES = __SCENES__, CLIPS = __CLIPS__;", "HEADS = {olive: {headC: [668, 118], headY: [225, 150]}, marple: {headC: [190, 140], headY: [300, 200]}};\nfor (const n in HEADS) Object.assign(BIRDS[n].at, HEADS[n]);")
-sub("BIRDS = __BIRDS__", "BIRDS = " + birds)
+flock = json.loads((p / "flock.json").read_text("utf-8"))  # birds added since, cut by puppet/cut-flock.py
+for n, b in flock.items(): b["img"] = "data:image/webp;base64," + base64.b64encode((p / f"{n}.webp").read_bytes()).decode()
+sub("BIRDS = __BIRDS__", "BIRDS = " + json.dumps(json.loads(birds) | flock))
 # her head can tilt, her neck can stretch, her eyes can widen, half close or smile
 sub("tail, lean, time, chestR; uniform vec2 chest,", "tail, lean, time, chestR, tilt, stretch; uniform vec2 headC, headY, chest,")
 sub("  q.x -= (q.x - neck.x) * yaw * n;", "  q = turn(q, headC, tilt * ramp(headY, p.y) * ramp(neckX, p.x)); q.y -= stretch * n;\n  q.x -= (q.x - neck.x) * yaw * n;")

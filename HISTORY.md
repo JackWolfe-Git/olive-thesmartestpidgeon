@@ -4,6 +4,14 @@ Most of Olive was built over one day and night, from 31 December 2026 into New Y
 
 Versions: the first number is the release, the second is the phone app, and the third counts changes on the computer side.
 
+## 1.1 A flock, and the risks up front
+- **1.1.0** Every AI company's risks are shown and accepted before anything is sent to it.
+- One question can go to several helpers, and Olive says where they disagree. Claude Code is a goose, OpenCode a gull, and Muse a gull from the bins.
+- Poem feedback in several takes: a new angle, a fresh look, or fewer words.
+- One menu beside the chat, with room for your own buttons, and your words on screen over the floating pigeon.
+- Sending one bird away leaves the others, and bringing them back no longer cuts you off mid-sentence.
+- One check that uses the whole app with a spoken line, because lots of small pretend tests wasted time and raised false alarms.
+
 ## 1.0 Out in the open
 - **1.0.1** A poem recorder that keeps your voice beside your words, and permission for a whole folder in one tap.
 - **1.0.0** The first public test version, for Windows and Android.

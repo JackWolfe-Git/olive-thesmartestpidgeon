@@ -20,7 +20,7 @@ class Devices:
         self.known, self.at = known, time.time()
     def check(self, headers):
         """Returns (what they may do, id, name). What: yes, ask, no or unsure."""
-        came = [x.strip() for h in headers.get_all("X-Forwarded-For") or [] for x in h.split(",") if x.strip()]
+        came = self.came(headers)
         if not came: return ("yes", "this-pc", "this PC") if (headers.get("Host") or "") in HERE else ("no", "", "")
         with self.lock:
             try:
@@ -31,6 +31,16 @@ class Devices:
             if not id: return "unsure", "", ""
             if id in self.list["allowed"]: return "yes", id, name
             return ("no" if id in self.list["refused"] or not mine else "ask"), id, name
+    @staticmethod
+    def came(headers): return [x.strip() for h in headers.get_all("X-Forwarded-For") or [] for x in h.split(",") if x.strip()]
+    def helper(self, headers):
+        """Which helper is calling, if it's one the owner has let collect tasks. That is all it may do: it stays blocked everywhere else."""
+        came = self.came(headers)
+        if not came: return ""
+        with self.lock:
+            try: self.refresh(60)
+            except Exception as e: print("tailscale check failed:", repr(e)[:150], flush=True)
+            id, _, mine = self.known.get(came[-1], ("", "", False)); return self.list.get("helpers", {}).get(id, "") if id and mine and id not in self.list["allowed"] else ""
     def ask(self, id, name):
         with self.lock: self.asking[id] = {"name": name, "at": time.time()}
     def filled(self):
@@ -42,12 +52,13 @@ class Devices:
         with self.lock:
             self.filled(); name = (self.asking.pop(id, None) or {}).get("name") or self.list["allowed"].get(id) or self.list["refused"].get(id)
             if not name or id == by: return False
-            for k in ("allowed", "refused"): self.list[k].pop(id, None)
+            for k in ("allowed", "refused", "helpers"): self.list.setdefault(k, {}).pop(id, None)
+            if what == "helper": self.list["refused"][id] = name; self.list["helpers"][id] = "muse"  # one door only
             if what in ("allow", "refuse"): self.list["allowed" if what == "allow" else "refused"][id] = name
             self.save(); return True
     def all(self, me):
         with self.lock: self.filled()
-        return {"me": me, "allowed": self.list["allowed"], "refused": self.list["refused"]}
+        return {"me": me, "allowed": self.list["allowed"], "refused": self.list["refused"], "helpers": self.list.get("helpers", {})}
 
 STYLE = "<!DOCTYPE html><html lang=en><meta name=viewport content='width=device-width'><title>Olive</title><body style=\"font:1.1rem 'Courier New',monospace;background:#FFA500;padding:1.5rem;max-width:32rem\">"
 JOIN = (STYLE + """<h1>Ask to join</h1><p id=p>This device isn't on Olive's list yet.</p><button style="font:inherit;padding:1rem;background:#000;color:#FFA500">ask to join</button><script>

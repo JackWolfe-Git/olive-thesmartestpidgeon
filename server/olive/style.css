@@ -77,9 +77,36 @@ body.chatting #said { min-height: 0; max-height: 5em; padding-top: 0.4rem; }
 body.chatting nav { padding: 0.4rem 1rem; max-height: 42dvh; overflow-y: auto; }
 body.chatting nav button:first-child { flex: 1 1 55%; }
 body.chatting #type { padding-top: 0.4rem; }
-/* check in and last request: always there, above the menu's buttons */
-#quick { flex: none; display: flex; gap: 0.5rem; padding: 0.4rem 1rem 0; }
-#quick button { flex: 1; min-width: 0; min-height: 44px; border: 2px solid #000; background: #FFF; color: #000; font: 700 1rem "Courier New", monospace; }
+/* check in and last request: always there, one joined bar above your turn's buttons */
+#quick { flex: none; display: flex; padding: 0.4rem 1rem 0; }
+#quick button { flex: 1; min-width: 0; min-height: 44px; padding: 0 0.3rem; border: 2px solid #000; background: #FFF; color: #000; font: 700 1rem "Courier New", monospace; }
+#quick button + button { border-left: 0; }
+/* nothing covers them: dragged cards slide underneath, and big ones stop above */
+#quick { position: relative; z-index: 11; }
+.win.big { bottom: var(--floor, calc(64px + env(safe-area-inset-bottom))) !important; }
+.win.approval { max-height: min(62vh, calc(100dvh - 2rem - 64px - var(--floor, 64px))) !important; }
+.win.tall:not(.sized):not(.big) { max-height: calc(100dvh - 2rem - 56px - var(--floor, 136px)) !important; }
+/* the menu: one column of floating buttons down the right half. Nothing behind them, so the chat beside it can still be read and used */
+#menu { position: fixed; top: 2rem; right: 0; bottom: var(--floor, calc(50px + env(safe-area-inset-bottom))); width: min(50vw, 17rem); z-index: 50; display: flex; flex-direction: column; color: #000; pointer-events: none; }
+#menu button, #menu .all, #menu header { pointer-events: auto; }
+body.menued.chatting #log { padding-right: calc(min(50vw, 17rem) + 0.4rem); }
+body.menued .msg { max-width: 100%; min-width: 0; }
+#menu .more[hidden] { display: none; }
+#menu .more { flex: none; margin: 0.3rem 1rem 0 0.4rem; min-height: 44px; background: #000; color: #FFA500; }
+#menu header { flex: none; display: flex; align-items: center; justify-content: space-between; margin: 0.3rem 1rem 0 0.4rem; padding-left: 0.6rem; background: #000; color: #FFA500; font-size: 1.1rem; }
+#menu button { min-width: 0; min-height: 48px; padding: 0.2rem 0.5rem; border: 2px solid #000; background: #FFF; color: #000; font: 700 0.95rem "Courier New", monospace; overflow-wrap: anywhere; }
+#menu header button { min-height: 44px; border-color: #FFA500; background: #000; color: #FFA500; }
+#menu .now { flex: none; display: flex; flex-direction: column; gap: 0.4rem; padding: 0.4rem 1rem 0 0.4rem; }
+#menu .now:empty { display: none; }
+#menu .now button { flex: none; background: #000; color: #FFA500; }
+#menu .now button.news { max-height: 4.6rem; overflow: hidden; font-size: 0.8rem; background: #FFF; color: #000; border-style: dashed; }
+#menu .said { flex: none; margin: 0.4rem 1rem 0 0.4rem; padding: 0.4rem 0.6rem; background: #000; color: #FFF; font-size: 0.85rem; }
+#menu .said[hidden] { display: none; }
+#menu .all { flex: 1; min-height: 0; overflow-y: scroll; overscroll-behavior: contain; padding: 0 0.3rem 0 0.4rem; scrollbar-width: auto; scrollbar-color: #000 #FFF; }
+#menu .all::-webkit-scrollbar { width: 0.7rem; } #menu .all::-webkit-scrollbar-track { background: #FFF; border: 2px solid #000; } #menu .all::-webkit-scrollbar-thumb { background: #000; }
+#menu h2 { width: fit-content; margin: 0.8rem 0 0.35rem; padding: 0.1rem 0.5rem; background: #000; color: #FFA500; font-size: 0.8rem; text-transform: uppercase; }
+#menu .grid { display: grid; grid-template-columns: 1fr; gap: 0.4rem; }
+#menu button.armed { background: #000; color: #FFA500; outline: 3px dashed #FFA500; outline-offset: -7px; }
 .thread:empty::after { content: "We haven't said anything yet."; }
 .msg { position: relative; width: fit-content; min-width: 7rem; max-width: 86%; margin: 0 0 0.6rem; padding: 0.55rem 0.8rem; border: 2px solid #000; border-radius: 18px; background: #FFF; color: #000; overflow-wrap: anywhere; white-space: pre-wrap; }
 .msg.me { margin-left: auto; background: #000; color: #FFF; }
@@ -99,6 +126,8 @@ body:not(.big) .msg.perched, body:not(.big) .status-note.perched { margin-top: 7
 .quoting[hidden] { display: none; }
 .credit { display: flex; align-items: center; box-sizing: border-box; min-height: calc(48px + env(safe-area-inset-bottom)); margin: 0; padding: 0 calc(138px + 1.5rem) env(safe-area-inset-bottom) 0.5rem; } /* room on the right for the buttons */
 body:has(#hang:not([hidden])) .credit { padding-right: calc(184px + 1.8rem); }
+#callbar #done { width: 58px; background: #FFA500; color: #000; font: 700 0.85rem/1.1 "Courier New", monospace; }
+body:has(#done:not([hidden])) .credit { padding-right: calc(242px + 2.1rem); }
 .credit .ticker { flex: 1; min-width: 0; min-height: 44px; overflow: hidden; padding: 0; border: 0; background: #000; color: #FFA500; font: 0.95rem "Courier New", monospace; text-align: left; white-space: nowrap; }
 .ticker span { display: inline-block; padding-left: 100%; animation: ticker 16s -4s linear infinite; }
 @keyframes ticker { to { transform: translateX(-100%); } }
@@ -146,6 +175,12 @@ button:focus-visible, input:focus-visible { outline: 3px solid #FFF; outline-off
 body:has(.win.big:not(.away)) #tabs { visibility: hidden; }
 .msg.claude { background: #000; color: #FFF; }
 .msg.claude b { color: #FFA500; }
+nav button.armed { background: repeating-linear-gradient(-45deg, #000 0 14px, #333 14px 28px); color: #FFA500; outline: 3px dashed #FFA500; outline-offset: -7px; animation: armed .7s ease-in-out infinite alternate; }
+@keyframes armed { to { transform: scale(1.04); } }
+@media (prefers-reduced-motion: reduce) { nav button.armed { animation: none; } }
+.busystrip { display: block; width: calc(100% - 1.6rem); margin: 0 auto .35rem; min-height: 44px; position: relative; background: #FFF; color: #000; border: 2px dashed #000; font: inherit; font-size: .85rem; }
+.busystrip[hidden] { display: none; }
+.msg.opencode, .msg.muse, .msg.sonnet { border-style: dashed; }
 #quick { position: relative; } /* or the room's background is drawn over it */
 #poempad { position: fixed; inset: 0; z-index: 200; display: flex; flex-direction: column; justify-content: flex-end; }
 #poempad .sheet { box-sizing: border-box; width: min(100%, 34rem); max-height: 62dvh; overflow-y: auto; margin: 0 auto; padding: 1rem 1rem calc(1rem + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 0.6rem; border-top: 3px solid #000; background: #FFF; color: #000; }
@@ -159,3 +194,12 @@ body:has(.win.big:not(.away)) #tabs { visibility: hidden; }
 .poem .lines { line-height: 1.7; overflow-wrap: anywhere; } .poem .lines .verse { margin-top: 1.2rem !important; } .poem small { display: block; font-size: 0.8rem; }
 .poem .pw { cursor: pointer; padding: 0.1rem 0; } .poem .pw.unsure { text-decoration: underline dotted 2px; text-underline-offset: 4px; } .poem .pw.now { background: #FFA500; box-shadow: 0 0 0 2px #FFA500; }
 .poem .noticed { display: flex; flex-direction: column; gap: 0.5rem; padding-top: 0.6rem; border-top: 2px solid #000; } .poem .noticed:empty { display: none; }
+.poem .pick button:disabled { opacity: 0.6; } .poem .pick:empty { display: none; } .poem .noticed .busy { padding: 0.5rem; border: 2px dashed #000; }
+.compose .helper { text-align: left; padding: 0.6rem 0.7rem; background: #FFF; color: #000; overflow-wrap: anywhere; } .compose .helper b, .compose .helper span { display: block; } .compose .helper span { font-size: 0.85rem; } .compose .helper[aria-pressed="true"] { background: #000; color: #FFF; } .compose .helper[aria-pressed="true"] b { color: #FFA500; } .compose .helper[aria-pressed="true"] b::before { content: "\2713 "; }
+/* the risks, before first use */
+#welcome { position: fixed; inset: 0; z-index: 300; display: flex; background: #FFA500; }
+#welcome .sheet { box-sizing: border-box; width: min(100%, 34rem); margin: 0 auto; padding: 1rem 1rem calc(1rem + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 0.6rem; color: #000; }
+#welcome h2, #welcome h3 { margin: 0; padding: 0; } #welcome h3 { margin: 1rem 0 0.4rem; } #welcome .words { flex: 1; min-height: 0; overflow-y: scroll; padding: 0.8rem; border: 3px solid #000; background: #FFF; line-height: 1.45; } #welcome p { margin: 0 0 0.6rem; overflow-wrap: anywhere; } #welcome .why { margin: 0; padding: 0.4rem 0.6rem; }
+#welcome button { flex: none; min-height: 52px; border: 2px solid #000; background: #FFF; color: #000; font: 700 1rem "Courier New", monospace; } #welcome button.go { min-height: 64px; background: #000; color: #FFA500; }
+.goals .accept { display: block; box-sizing: border-box; width: calc(100% - 1.4rem); min-height: 56px; margin: 0.7rem; background: #000; color: #FFA500; font-weight: 700; } .goals a, #welcome a { color: #000; }
+body.menued #said { box-sizing: border-box; max-width: calc(100vw - min(50vw, 17rem) - 1rem); margin-left: 0.5rem; margin-right: auto; align-self: flex-start; }

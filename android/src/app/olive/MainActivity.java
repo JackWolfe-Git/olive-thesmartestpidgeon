@@ -39,14 +39,21 @@ public class MainActivity extends Activity {
   class Line {
     @JavascriptInterface public void call(boolean on) { runOnUiThread(() -> setCall(on)); }
     @JavascriptInterface public void bird() { runOnUiThread(() -> birdSettings()); }
+    /** Calls dismissed and shooed birds back. No screen comes up unless Android hasn't let the pigeon out at all. */
+    @JavascriptInterface public void birds() { runOnUiThread(() -> { if (Bird.now == null) { birdSettings(); return; } Bird.want(MainActivity.this, true); Toast.makeText(MainActivity.this, "They'll be there when you leave Olive.", Toast.LENGTH_SHORT).show(); }); }
   }
 
   @Override protected void onCreate(Bundle b) {
     super.onCreate(b); now = this; saved = getSharedPreferences("olive", MODE_PRIVATE);
     String at = address();
-    if (at.isEmpty() || setupAsked(getIntent())) start(""); else open(at); if (birdAsked(getIntent())) birdSettings();
+    if (at.isEmpty() || setupAsked(getIntent())) start(""); else open(at); if (birdAsked(getIntent())) birdsBack();
   }
-  @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); if (setupAsked(i)) start(""); else if (birdAsked(i)) birdSettings(); }
+  @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); if (setupAsked(i)) start(""); else if (birdAsked(i)) birdsBack(); }
+  /** Holding Olive's icon: the birds come back and you're returned to where you were. Settings only show if there's something to set up. */
+  private void birdsBack() {
+    if (Bird.now == null || address().isEmpty()) { birdSettings(); return; }
+    Bird.want(this, true); Toast.makeText(this, "Birds are back.", Toast.LENGTH_SHORT).show(); getWindow().getDecorView().post(() -> moveTaskToBack(true));
+  }
   private boolean birdAsked(Intent i) { return i != null && "app.olive.BIRD".equals(i.getAction()); }
   private boolean setupAsked(Intent i) { return i != null && "app.olive.SETUP".equals(i.getAction()); }
   private String address() { return saved.getString("address", ""); }
@@ -89,17 +96,21 @@ public class MainActivity extends Activity {
     birdPage = true; boolean can = Bird.now != null, out = Bird.wanted(this); LinearLayout box = new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL); box.setPadding(dp(20), dp(20), dp(20), dp(20));
     box.addView(words("Floating pigeon", 26, true));
     box.addView(words(!can ? "Off. It has no access to your screen." : out ? "On. The pigeon appears when you leave Olive." : "Dismissed. It isn't on your screen and can't take pictures.", 17, true));
-    box.addView(words("When you're in another app, tap the pigeon to take a screenshot, talk or type in a small panel, or open Olive. It takes a picture only when you tap for one, and shows you it before sending it to your PC. It also tells you when Claude Code is waiting for your OK.", 15, false));
-    if (can) { box.addView(button(out ? "dismiss the pigeon" : "bring the pigeon back", true, () -> { Bird.want(this, !out); birdSettings(); })); box.addView(button("take its access away", false, () -> { Bird b = Bird.now; if (b != null) b.disableSelf(); getWindow().getDecorView().postDelayed(() -> { if (birdPage) birdSettings(); }, 500); })); }
+    box.addView(words("When you're in another app, tap Olive for small buttons to talk, type, take a screenshot or open the app. Other birds fly in while they're busy, and you can tap them to see and answer. One that jumps about needs your OK: tap it for yes, no, or ? to read it all. Olive\'s Mabel button calls Mabel over to tweak the app, fix your website or look something up. Whoever is talking to you has subtitles over their head. Drag a bird to the bottom to send it away, or shake the phone to clear them all. It takes a picture only when you tap for one, and shows you it before sending it to your PC. It also tells you when Claude Code is waiting for your OK.", 15, false));
+    if (can) { box.addView(button(out ? "turn all birds off" : "bring the birds back", true, () -> { Bird.want(this, !out); birdSettings(); })); box.addView(button("take its access away", false, () -> { Bird b = Bird.now; if (b != null) b.disableSelf(); getWindow().getDecorView().postDelayed(() -> { if (birdPage) birdSettings(); }, 500); })); }
     else {
       box.addView(words("Android calls this an accessibility service. Its warning is broad, because some of those can read and control the screen. Olive only asks to draw the pigeon and take pictures, not to read or tap things.\n\n1. Tap the black button.\n2. Find Olive, sometimes under Installed apps or Downloaded apps, and turn it on.", 15, false)); box.addView(button("turn it on in Android", true, () -> { Bird.want(this, true); settings(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)); }));
       box.addView(words("If Android says it's a restricted setting: tap below, then the three dots at the top, then Allow restricted settings. Then try step 1 again.", 15, false)); box.addView(button("open Olive's app info", false, () -> settings(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())))));
       box.addView(words("Some banking apps complain while any accessibility service is on. If yours does, take the access away here.", 15, false));
     }
-    box.addView(button("back to Olive", false, this::fromBird)); ScrollView s = new ScrollView(this); s.setBackgroundColor(0xFFFFA500); s.setFillViewport(true); s.addView(box); setContentView(s);
+    box.addView(button("back to Olive", false, this::fromBird)); ScrollView s = new ScrollView(this); s.setBackgroundColor(0xFFFFA500); s.setFillViewport(true); s.addView(box);
+    // laid over Olive's page, never in place of it: taking the page off the screen can cut off what you're saying
+    if (web != null && web.getParent() != null) { closeSheet(); s.setClickable(true); sheet = s; addContentView(s, new ViewGroup.LayoutParams(-1, -1)); } else setContentView(s);
   }
+  private View sheet;
+  private boolean closeSheet() { View v = sheet; sheet = null; if (v == null || v.getParent() == null) return false; ((ViewGroup) v.getParent()).removeView(v); return true; }
   private void settings(Intent i) { try { startActivity(i); } catch (ActivityNotFoundException e) { Toast.makeText(this, "Open your phone's settings and search for accessibility.", Toast.LENGTH_LONG).show(); } }
-  private void fromBird() { birdPage = false; if (web != null) setContentView(web); else if (address().isEmpty()) start(""); else open(address()); }
+  private void fromBird() { birdPage = false; if (closeSheet()) return; if (web != null) setContentView(web); else if (address().isEmpty()) start(""); else open(address()); }
   /** Passes on what the floating pigeon was asked for, once Olive's page is there to take it. */
   private void handOver() {
     if (web == null || !loaded || !front || (shot == null && todo.isEmpty())) return; if (birdPage) fromBird(); final byte[] s = shot; final String t = todo; shot = null; todo = "";
@@ -157,6 +168,12 @@ public class MainActivity extends Activity {
   static void talk() {
     MainActivity a = now; if (a == null || !ready()) return;
     boolean was = a.inCall; a.setCall(true); if (was) a.hold(); if (!front) a.web.dispatchWindowVisibilityChanged(View.VISIBLE);
+    a.web.evaluateJavascript("typeof phonePanel === 'function' && phoneDo('panel-talk')", null);
+  }
+  /** In a call the microphone is already allowed, so you can carry on without anything coming up on screen. */
+  static boolean calling() { MainActivity a = now; return ready() && a.inCall; }
+  static void carryOn() {
+    MainActivity a = now; if (a == null) return; if (!front) a.web.dispatchWindowVisibilityChanged(View.VISIBLE);
     a.web.evaluateJavascript("typeof phonePanel === 'function' && phoneDo('panel-talk')", null);
   }
   /** With no button in reach, a pause ends your turn, so the page needs to know you're elsewhere. */

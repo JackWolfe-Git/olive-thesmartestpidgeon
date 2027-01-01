@@ -6,7 +6,7 @@ A pigeon who lives on your own Windows computer and talks to you. You open Olive
 
 There's no Olive account, server or database. Everything stays on your computer.
 
-**This is 1.0.1, a test version, for Windows and Android only. Only its maker has used it so far, and no outside expert has checked its security.**
+**This is 1.1.0, a test version, for Windows and Android only. Only its maker has used it so far, and no outside expert has checked its security.**
 
 ## What you need
 
@@ -25,6 +25,12 @@ There's no Olive account, server or database. Everything stays on your computer.
 4. Tap **ask to join** on the phone, then **allow** in Olive on the computer.
 
 After that, use `Start Olive.cmd` and `Stop Olive.cmd`. To start Olive with Windows, put a shortcut to `Start Olive.cmd` in the folder that opens when you press Windows + R and type `shell:startup`.
+
+## Read this before you use it
+
+Olive is a front end. The thinking is done by AI models made by other companies, and **every model has risks, open or closed**. Some free ones keep what you send, or learn from it. Using a model means you accept its risks.
+
+Olive shows you these the first time, and again if the wording changes. Nothing goes to a company until you've accepted its section. They're always in the menu under **risks and licences**, and here: [risks, licences and good practice](server/olive/notices.md).
 
 ## How it works
 
@@ -46,7 +52,21 @@ After that, use `Start Olive.cmd` and `Stop Olive.cmd`. To start Olive with Wind
 
 ## Poems
 
-Tap **poem** and speak. Olive stays silent until you tap done, however long you pause. Your recording is kept on your computer beside its words, laid out by where you paused, and the words light up as it plays. Olive tells you what they noticed about the rhythm, from the words and timings only: they can't hear your tone. You can correct, rename, copy or delete each one.
+Open the menu, tap **record a poem** and speak. Olive stays silent until you tap done, however long you pause. Your recording is kept on your computer beside its words, laid out by where you paused, and the words light up as it plays. Olive tells you what they noticed about the rhythm, from the words and timings only: they can't hear your tone. You can correct, rename, copy or delete each one.
+
+You can ask for another take: a fresh look, a different angle (rhyming, rhythm or hidden intention), or the same point in fewer words. Every take is kept, and you can record the next one while Olive works.
+
+## More than one opinion
+
+**Ask the flock** in the menu sends one question to several helpers. None of them sees the others' answers. Olive then says where they agree, where they differ, and who didn't answer.
+
+| Helper | What it needs |
+| --- | --- |
+| Sonnet | Nothing more: it's Claude, without your chat or files |
+| OpenCode | [OpenCode](https://opencode.ai) installed on the computer. It uses a free model, with limits that come and go |
+| Muse | Your own Muse agent, on your Tailscale network. It can't be called, so it collects tasks when it checks in. You let it in under **devices**, and it can open that one address and nothing else |
+
+Helpers only ever send back words. OpenCode and Muse have had little or no real use here yet.
 
 ## Permissions
 
@@ -60,7 +80,7 @@ Commands always ask. Anything that looks like publishing, deleting or sending ca
 
 ## The floating pigeon
 
-In the Android app, Olive can stay on screen over your other apps. Tap the pigeon to take a screenshot, talk or type. It's off until you turn it on under **menu, more, floating pigeon**.
+In the Android app, Olive can stay on screen over your other apps. Tap the pigeon to take a screenshot, talk or type. It's off until you turn it on under **menu, floating pigeon**.
 
 Android calls this an accessibility service, and its warning is broad. Olive asks only to draw the pigeon and take pictures, not to read or tap your screen. It takes a picture only when you tap for one, and shows you it before sending it to your computer. Some banking apps complain while it's on.
 
@@ -80,6 +100,10 @@ Android calls this an accessibility service, and its warning is broad. Olive ask
 Olive runs Claude Code, as published by Anthropic, on your computer. You install it and sign in to it yourself, and your use is under your own agreement with Anthropic and counts towards your own plan or API key. Olive never asks for, sees or stores your sign-in. If anything claiming to be Olive asks for it, don't type it.
 
 This project isn't made, endorsed or supported by Anthropic.
+
+## Check your changes
+
+`server\.venv\Scripts\python.exe server\olive\check.py` uses the whole app the way a person would: real server, real browser, and a spoken line through a test microphone. Only the thinking is pretend. It takes about a minute and doesn't touch your own Olive.
 
 ## Build the phone app yourself
 
@@ -107,4 +131,4 @@ Downloaded by the setup from their makers, not included here:
 
 ## Licence
 
-GPL 3, in `LICENSE`. You can use and change Olive, and versions you share must stay open. The two pigeon pictures, taken by Olive's maker, are included under the same licence.
+GPL 3, in `LICENSE`. You can use and change Olive, and versions you share must stay open. The bird pictures, taken by Olive's maker, are included under the same licence.

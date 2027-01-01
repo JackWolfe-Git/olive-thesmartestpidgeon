@@ -16,11 +16,9 @@ function hear(dt) {
 }
 const show = (box, text) => { const s = document.createElement("span"); s.textContent = box === you ? text : firstNames(text); box.replaceChildren(...(text ? [s] : [])); box.scrollTop = box.scrollHeight; };
 let lastMenu = {};
-let menuOpen = false, byTap = false; // a menu you've opened stays put when a message arrives: only your own tap changes it
-const doneInMenu = () => { nav.querySelector("button[data-done]")?.remove(); const run = lastMenu["I'm done"]; if (!menuOpen || !run) return; const b = document.createElement("button"); b.textContent = b.dataset.name = "I'm done"; b.dataset.done = "yes"; b.onclick = () => { lastTouch = clock; menu(lastMenu, true); run(); }; nav.querySelector("button").after(b); };
-const menu = (list, now = false) => { if (!list.back) { lastMenu = list; if (menuOpen && !byTap && !now) return doneInMenu(); } menuOpen = !!list.back; drawMenu(list); doneInMenu(); };
-const closeMenu = () => mic || busy || party || tune ? menu(lastMenu, true) : (menuOpen = false, home());
-const drawMenu = list => { nav.querySelectorAll("button:not(#move)").forEach(b => b.remove()); Object.entries(list).reverse().forEach(([n, f]) => { const b = document.createElement("button"); b.textContent = n; b.dataset.name = n; b.onclick = () => { lastTouch = clock; byTap = true; try { f(); } finally { byTap = false; } }; nav.prepend(b); }); };
+let menuSheet = null; // the menu, while it's open. It lies over the page, so nothing that arrives can swap it away
+const menu = list => { lastMenu = list; drawMenu(list); paintMenu(); };
+const drawMenu = list => { nav.querySelectorAll("button:not(#move)").forEach(b => b.remove()); Object.entries(list).reverse().forEach(([n, f]) => { const b = document.createElement("button"); b.textContent = n; b.dataset.name = n; b.onclick = () => { lastTouch = clock; f(); }; nav.prepend(b); }); };
 const post = (path, body, signal) => fetch(path, {method: "POST", headers: {"X-Olive": "1"}, body, signal});
 const usage = u => { // a moving newsreel line; tap it for the details
   const text = u?.replies ? `This chat: ${u.replies} ${u.replies === 1 ? "reply" : "replies"}, about ${u.tokens.toLocaleString("en-GB")} new Claude tokens` : "Your voice stays on your PC. Only the words go to Claude, and are kept in your memory on the PC.";
@@ -28,15 +26,63 @@ const usage = u => { // a moving newsreel line; tap it for the details
 };
 
 function home(replied) { menu({"talk to Olive": listen, ...(replied ? {"yes": sayYes} : {}), }); }
-// everything else lives behind the menu button. Opening it never touches a turn or a reply that's under way
-const extras = () => { const first = run => () => { letGo(); closeMenu(); run(); }; menu({"back": closeMenu, "goals": () => goalsBox(), "poems": () => poemsBox(), "check in": first(checkIn), "setup guide": () => guideBox(), "screenshot": first(() => { home(); takeShots().then(why => show(said, why.trim() || "Screenshot attached. Say or type what's wrong.")); }),"repeat that": first(repeatLast), "moods": first(moods), "dance": first(() => dance()), "more": more}); };
-const moods = () => { hush(); setState("idle"); const list = {"back": () => { feel("neutral"); home(); }}; for (const n of Object.keys(FEEL)) if (n !== "neutral" && n !== "dancing") list[n] = () => { clearTimeout(calmDown); feeling = "neutral"; feel(n); }; menu(list); };
-const more = () => menu({"back": extras,
-  [clearSound ? "sound: clear" : "sound: call"]: () => { clearSound = !clearSound; keep.set("clear-sound", clearSound ? "yes" : "no"); if (!mic) letLineGo(); show(said, clearSound ? "Clear: best sound, and I listen through the phone's own microphone." : "Call: I listen through your headset, but everything sounds more like a phone call."); more(); },
-  [handsFree ? "hands-free: on" : "hands-free: off"]: () => { handsFree = !handsFree; keep.set("hands-free", handsFree ? "yes" : "no"); show(said, handsFree ? "I'll answer when you pause for a couple of seconds, then listen again." : "Tap when you've finished talking."); more(); },
-  [bargeIn ? "voice interrupt: on" : "voice interrupt: off"]: () => { bargeIn = !bargeIn; keep.set("barge-in", bargeIn ? "yes" : "no"); show(said, bargeIn ? "Talk over me and I'll stop and listen." : "Tap stop if you want to cut in."); more(); },
-  [`brain: ${brainy}`]: () => { brainy = brainy === "clever" ? "quick" : "clever"; keep.set("brain", brainy); show(said, brainy === "clever" ? "Clever: better company, a touch slower." : "Quick: faster, and lighter on your Claude plan."); more(); },
-  "Claude Code": claudeMenu, ...(window.OliveApp?.bird ? {"floating pigeon": () => window.OliveApp.bird()} : {}), "memory": memoryBox, "devices": deviceList, "show me something": samples,"undo last change": () => menu({"back": more, "yes, undo it": () => { keep.set("sent", "{}"); undoLast(); }}), "new chat": async () => { letGo(); hush(); closeMenu(); chat = []; keep.set("asked", ""); closeAll(); await post("new").catch(() => {}); usage(); show(you, ""); show(said, "Fresh start. What's on your mind?"); feel("happy"); settle(2.5); home(); }});
+// ---------- the menu: one list of everything, the most used first ----------
+// Opening it never touches a turn or a reply that's under way. The turn's own buttons are repeated at its top.
+let menuNote = "", menuTimer = 0, menuLooks = {};
+// for things that start something new: stop listening first, without losing what you'd said
+const first = run => () => { letGo(); if (!busy && !party && !tune) home(); run(); };
+const wear = n => { hush(); setState("idle"); home(); clearTimeout(calmDown); feeling = "neutral"; feel(n); settle(8); };
+const takeShot = () => { home(); takeShots().then(why => show(said, why.trim() || "Screenshot attached. Say or type what's wrong.")); };
+async function newChat() { letGo(); hush(); chat = []; keep.set("asked", ""); closeAll(); await post("new").catch(() => {}); usage(); show(you, ""); show(said, "Fresh start. What's on your mind?"); feel("happy"); settle(2.5); home(); }
+// [label, what it does, "stay" to keep the menu open, or "sure" to ask for a second tap]
+const setting = (label, flip) => [label, () => { menuNote = flip(); show(said, menuNote); }, "stay"];
+const menuList = () => [
+  ["Most used", [["restart Olive", askRestart], ...(window.OliveApp?.birds ? [["bring the birds back", () => window.OliveApp.birds()]] : []), ["check in", tapCheckIn], ["last request", showLast], ["screenshot", first(takeShot)], ["repeat that", first(repeatLast)], ["record a poem", () => recordPoem()], ["goals", () => goalsBox()]]],
+  ["Yours", [...myButtons.map(b => [b.name, () => pressMine(b)]), ["+ add a button", () => buttonBox()], ...(myButtons.length ? [["change my buttons", buttonsBox]] : [])]],
+  ["Ask the flock", [["ask several helpers", () => flockBox()], ["nudge Muse", () => museBox()]]],
+  ["Ask Mabel", [["tweak the app", () => mabelBox("olive")], ["look this up", () => mabelBox("research")]]],
+  ["Claude Code", [["new request", () => compose()], ...Object.entries(WHERE).map(([k, n]) => [`fresh session: ${n}`, () => call("code-fresh", {folder: k}).then(() => { menuNote = `Done. The next request for ${n} starts a new session.`; paintMenu(); }, e => { menuNote = e.message; paintMenu(); }), "sure"])]],
+  ["Settings", [
+    setting(clearSound ? "sound: clear" : "sound: call", () => { clearSound = !clearSound; keep.set("clear-sound", clearSound ? "yes" : "no"); if (!mic) letLineGo(); return clearSound ? "Clear: best sound, and I listen through the phone's own microphone." : "Call: I listen through your headset, but everything sounds more like a phone call."; }),
+    setting(handsFree ? "hands-free: on" : "hands-free: off", () => { handsFree = !handsFree; keep.set("hands-free", handsFree ? "yes" : "no"); return handsFree ? "I'll answer when you pause for a couple of seconds, then listen again." : "Tap when you've finished talking."; }),
+    setting(bargeIn ? "voice interrupt: on" : "voice interrupt: off", () => { bargeIn = !bargeIn; keep.set("barge-in", bargeIn ? "yes" : "no"); return bargeIn ? "Talk over me and I'll stop and listen." : "Tap stop if you want to cut in."; }),
+    setting(`brain: ${brainy}`, () => { brainy = brainy === "clever" ? "quick" : "clever"; keep.set("brain", brainy); return brainy === "clever" ? "Clever: better company, a touch slower." : "Quick: faster, and lighter on your Claude plan."; }),
+    ...(hearing.there ? [setting(`hearing: ${hearing.now}`, () => { const pick = hearing.now === "quick" ? "careful" : "quick"; askHearing(pick); return pick === "quick" ? "Quick: writes you down faster and uses far less memory, but mishears more." : "Careful: fewer mistakes, a little slower."; })] : []),
+    ...(window.OliveApp?.bird ? [["floating pigeon", () => window.OliveApp.bird()]] : []), ["devices", deviceList]]],
+  ["About and saved", [["saved poems", () => poemsBox()], ["memory", memoryBox], ["setup guide", () => guideBox()], ["risks and licences", () => risksBox()]]],
+  ["Fun", [["dance", first(() => dance())], ...Object.keys(FEEL).filter(n => n !== "neutral" && n !== "dancing").map(n => [n, first(() => wear(n))]),
+    ...[["show wikipedia", "wiki common wood pigeon"], ["show a web page", "web bbc.co.uk/news"], ["show a question", "choices What shall we work on? | Something new | Something half finished | Nothing, let's just talk"]].map(([n, what]) => [n, () => showMe(what)])]],
+  ["Start over", [["undo last change", () => { keep.set("sent", "{}"); undoLast(); }, "sure"], ["new chat", newChat, "sure"]]],
+];
+function menuButtonFor([name, run, kind]) {
+  const b = el("button", "", name); b.type = "button"; let armed = 0;
+  b.onclick = () => {
+    lastTouch = clock;
+    if (kind === "sure" && !(armed && performance.now() - armed > 400)) { if (!armed) { armed = performance.now(); b.classList.add("armed"); b.textContent = `tap again: ${name}`; setTimeout(() => { armed = 0; b.classList.remove("armed"); b.textContent = name; }, 4000); } return; }
+    armed = 0; if (kind === "stay") { run(); return paintMenu(); }
+    if (kind !== "sure" || name === "undo last change" || name === "new chat") closeMenu(); else { b.classList.remove("armed"); b.textContent = name; }
+    run();
+  };
+  return b;
+}
+function paintMenu() {
+  if (!menuSheet) return;
+  const now = [...nav.querySelectorAll("button:not(#move)")].map(b => b.dataset.name).filter(Boolean), news = strip.hidden ? "" : strip.textContent, groups = menuList(), [top, note, all] = menuSheet.parts;
+  const changed = (part, what) => menuLooks[part] !== (menuLooks[part] = JSON.stringify(what));
+  if (changed("top", [now, news])) {
+    top.replaceChildren(...now.map(name => menuButtonFor([name, () => [...nav.querySelectorAll("button")].find(b => b.dataset.name === name)?.click()])));
+    if (news) { const b = menuButtonFor([news, () => strip.click()]); b.className = "news"; top.append(b); }
+  }
+  note.textContent = menuNote; note.hidden = !menuNote;
+  if (changed("all", groups.map(([title, items]) => [title, items.map(i => i[0])]))) { const at = all.scrollTop; all.replaceChildren(...groups.flatMap(([title, items]) => { const grid = el("div", "grid"); grid.append(...items.map(menuButtonFor)); return [el("h2", "", title), grid]; })); all.scrollTop = at; }
+}
+function openMenu() { // down the right-hand side, with the chat still there to read and use beside it
+  menuSheet = el("div"); menuSheet.id = "menu"; menuSheet.setAttribute("role", "dialog"); menuSheet.setAttribute("aria-label", "Menu");
+  const head = el("header"), shut = el("button", "", "close"); shut.type = "button"; shut.onclick = closeMenu; head.append(el("b", "", "Menu"), shut);
+  menuSheet.parts = [el("div", "now"), el("p", "said"), el("div", "all")]; menuSheet.append(head, ...menuSheet.parts);
+  menuNote = ""; menuLooks = {}; document.body.append(menuSheet); document.body.classList.add("menued"); const list = menuSheet.parts[2], more = el("button", "more", "\u25BC more"); more.type = "button"; more.onclick = () => list.scrollBy({top: list.clientHeight * .8, behavior: still ? "auto" : "smooth"}); menuSheet.append(more); list.onscroll = () => { const end = list.scrollHeight - list.scrollTop - list.clientHeight < 12; more.hidden = end; }; menuButton.setAttribute("aria-expanded", "true"); paintMenu(); menuTimer = setInterval(paintMenu, 1000);
+}
+function closeMenu() { if (!menuSheet) return; clearInterval(menuTimer); document.body.classList.remove("menued"); menuSheet.remove(); menuSheet = null; menuButton.setAttribute("aria-expanded", "false"); }
 // ---------- the chat: a message thread, with the birds perched on it ----------
 const NAME = n => n === "Marple" ? "Mabel" : n === "Claude" ? "Claude Code" : n; // "Marple" is only the name in the code and the saved chat
 const thread = el("div", "thread"), quoteBar = el("button", "quoting");
@@ -48,7 +94,7 @@ logBox.replaceChildren(thread, statusLine, quoteBar);
 // ---------- where the birds are ----------
 // Big: on a stage above the messages. Small: perched on the message they're dealing with. Same birds, same feelings, either way.
 let view = keep.get("view", "big"), typing = false, roomy = 1;
-const roost = {olive: {}, marple: {}}, isBig = () => view === "big" && !typing && !(narrow() && showing());
+const roost = {olive: {}, marple: {}, gull: {}, goose: {}, muse: {}}, isBig = () => view === "big" && !typing && !(narrow() && showing());
 function applyView() {
   const big = isBig(); if (document.body.classList.contains("big") === big) return;
   const atEnd = logBox.scrollHeight - logBox.scrollTop - logBox.clientHeight < 120; document.body.classList.toggle("big", big); if (atEnd) logBox.scrollTop = logBox.scrollHeight;
@@ -64,7 +110,13 @@ function place(n, at) { // turns "where in the room" into "where on this screen"
     const wander = !still && state === "idle" && r.width > w * 3.4 ? Math.floor(clock / 11 + B.offset) % 2 : 0, both = roost.olive.box === roost.marple.box && n === "marple"; // now and then, a hop to the other end
     X = clamp((mine ? 1 : 0) ^ wander ^ (both ? 1 : 0) ? r.right - w : r.left + w, w, rw - w); Y = clamp(r.top + 5, log.top + h * .85, log.bottom); face = (X > rw / 2 ? -1 : 1) * B.dir; key = "msg" + b.i + wander;
     if (b.away) { key = "away" + b.away.id; if (b.away.X !== undefined) { X = b.away.X; Y = b.away.Y; } else { s = k *= .8; X = b.away.left ? 14 : rw - 14; Y = log.top + h + 4; } face = (X > rw / 2 ? -1 : 1) * B.dir; }
-    Y += S * s * B.toe; air = n === "olive" ? k * S / (rh * .8) : 0; if (n === "marple") at = {z: 3};
+    // two birds never share a spot: Olive picks first, and each of the others takes the first free place
+    if (n !== "olive" && !b.away) {
+      const before = {gull: ["olive"], goose: ["olive", "gull"], muse: ["olive", "gull", "goose"], marple: ["olive", "gull", "goose", "muse"]}[n].map(m => roost[m].now).filter(Boolean), taken = (x, y) => before.some(o => Math.abs(o.X - x) < w * .95 && Math.abs(o.Y - (y + S * s * B.toe)) < h * .8);
+      const spots = [X, r.right - w, r.left + w, rw - w, w, rw / 2].map(x => clamp(x, w, rw - w)), free = [Y, Y - h, Y + h].flatMap(y => spots.map(x => [x, y])).findIndex(([x, y]) => !taken(x, y));
+      if (free > 0) { X = spots[free % spots.length]; Y += [0, -h, h][Math.floor(free / spots.length)]; face = (X > rw / 2 ? -1 : 1) * B.dir; key += "spot" + free; }
+    }
+    Y += S * s * B.toe; air = n === "olive" ? k * S / (rh * .8) : 0; if (n !== "olive") at = {z: 3};
   }
   if (b.key !== key) { b.from = b.now || (stage ? null : {X: X > rw / 2 ? rw * 1.3 : -rw * .3, Y: Y - 60, s, face}); if (!b.key && n === "olive") b.from = null; b.key = key; b.since = clock; }
   const T = clock - b.since, f = still || !b.from || b.drag ? 1 : clamp(T / .5), e = ease(f); let hop = 0;
@@ -73,16 +125,24 @@ function place(n, at) { // turns "where in the room" into "where on this screen"
   const squash = (at.squash || 0) + (b.from && !still ? landing(T - .5) * .6 : 0);
   return {...at, x: X / rw, y: (rh - Y) / rh, s: stage ? s : s * (n === "olive" ? body.s : 1), air: (at.air || 0) * air + hop, shade: (at.shade ?? at.air ?? 0) * air + hop, squash, flip: (at.flip ?? 1) * face};
 }
-for (const [n, bird] of [["olive", olive], ["marple", marple]]) {
-  const b = roost[n], draw = bird.draw, h = b.hit = el("button", "hit"); h.type = "button"; h.hidden = true; h.setAttribute("aria-label", `move ${NAME(n === "olive" ? "Olive" : "Marple")} out of the way, or bring them back`); room.append(h);
+// The rest of the flock: one bird for each helper, about only while it's busy. A new one is an entry here and in puppet/cut-flock.py.
+const FLOCK = {gull: {name: "OpenCode", what: "gull", who: "OpenCode", spot: {x: .11, y: .62, s: .38, z: 1}}, goose: {name: "Claude Code", what: "goose", who: "Claude", spot: {x: .89, y: .62, s: .46, z: 1}}, ...(BIRDS.muse ? {muse: {name: "Muse", what: "pigeon", who: "Muse", spot: {x: .5, y: .66, s: .4, z: 1}}} : {})}; // Muse appears once its picture is in puppet/flock.json
+let gullOn = false, gooseOn = false, museOn = false, sonnetOn = false; const about = n => ({gull: gullOn, goose: gooseOn, muse: museOn})[n];
+const newBirds = Object.entries(FLOCK).map(([n, f]) => { const shade = el("div", "shadow"), c = el("canvas", "bird"); c.id = n; c.setAttribute("role", "img"); c.setAttribute("aria-label", `${f.name} the ${f.what}`); room.insertBefore(shade, $("#fx")); room.insertBefore(c, $("#fx")); return [n, puppet(n)]; });
+for (const [n, bird] of [["olive", olive], ["marple", marple], ...newBirds]) {
+  const b = roost[n], draw = bird.draw, h = b.hit = el("button", "hit"); h.type = "button"; h.hidden = true; h.setAttribute("aria-label", `move ${{olive: "Olive", marple: "Mabel"}[n] || FLOCK[n].name} out of the way, or bring them back`); room.append(h);
   bird.draw = (t, dt, pose, at) => draw(t, dt, pose, place(n, at));
   // tap: off to the edge, tap again: back. Drag: put them wherever you like
-  let from = null; const aside = () => { b.away = b.away ? null : {id: clock, left: b.now.X > room.clientWidth / 2}; };
+  // tapping Mabel asks her something instead; she can still be dragged out of the way
+  let from = null; const aside = () => { if (n === "marple") return mabelBox(); b.away = b.away ? null : {id: clock, left: b.now.X > room.clientWidth / 2}; };
+  if (n === "marple") queueMicrotask(() => h.setAttribute("aria-label", "ask Mabel"));
   h.onpointerdown = e => { lastTouch = clock; from = {x: e.clientX, y: e.clientY, X: b.now.X, Y: b.now.Y - olive.last.S * b.now.s * BIRDS[n].toe}; h.setPointerCapture(e.pointerId); };
   h.onpointermove = e => { if (!from) return; const dx = e.clientX - from.x, dy = e.clientY - from.y; if (!b.drag && Math.hypot(dx, dy) < 9) return; if (!b.drag) b.drag = {id: clock}; b.away = {id: b.drag.id, X: clamp(from.X + dx, 20, room.clientWidth - 20), Y: clamp(from.Y + dy, 120, room.clientHeight - 20)}; };
   h.onpointerup = () => { if (from && !b.drag) aside(); from = b.drag = null; }; h.onpointercancel = () => { from = b.drag = null; };
   h.onclick = e => { if (e.detail === 0) aside(); }; // from a keyboard
 }
+// they have no scenes of their own, so they're drawn just after Olive
+{ const draw = olive.draw; olive.draw = (t, dt, pose, at) => { draw(t, dt, pose, at); for (const [n, b] of newBirds) b.draw(t, dt, POSE.thinking, about(n) ? FLOCK[n].spot : {hide: true}); }; }
 function fill(box, r, i, key) {
   box.className = "msg " + (r.who === "You" ? "me" : r.who.toLowerCase()) + (r.draft ? " draft" : "");
   const reply = /^\(Replying to (.+?) message "(.*?)"\) /s.exec(r.text), parts = [];
@@ -127,17 +187,16 @@ function paint() {
   // she perches on the message she's working on; otherwise on her latest one
   const last = test => rows.findLastIndex(test), mine = r => r.who === "You";
   const spots = {olive: mic ? last(mine) : status ? "status" : last(r => r.who === "Olive"), // while a request runs she sits just above the status line
-    marple: speaker === "marple" || state === MARPLE ? last(r => r.who === "Marple") : working ? last(r => mine(r) && r.text === keep.get("job-line", "")) : -1};
+    marple: speaker === "marple" || state === MARPLE ? last(r => r.who === "Marple") : working ? last(r => mine(r) && r.text === keep.get("job-line", "")) : -1, gull: gullOn ? Math.max(last(r => r.who === "OpenCode"), last(r => mine(r) && r.text === keep.get("job-line", ""))) : -1, goose: gooseOn ? last(r => r.who === "Claude" || r.who === "Sonnet") : -1, muse: museOn && FLOCK.muse ? Math.max(last(r => r.who === "Muse"), last(r => mine(r) && r.text === keep.get("job-line", ""))) : -1};
   for (const n in spots) {
     const box = spots[n] === "status" ? statusLine : thread.children[spots[n]] || null, b = roost[n]; if (b.i !== spots[n]) { b.i = spots[n]; b.away = null; changed = true; } // a new message brings them back
     b.box = box;
   }
-  for (const box of [...thread.children, statusLine]) box.classList.toggle("perched", box === roost.olive.box || box === roost.marple.box);
+  for (const box of [...thread.children, statusLine]) box.classList.toggle("perched", Object.values(roost).some(b => b.box === box));
   if (changed && atEnd) logBox.scrollTop = logBox.scrollHeight;
 }
 setInterval(paint, 250);
 logBox.hidden = form.hidden = false; document.body.classList.add("chatting"); applyView(); setTimeout(() => { paint(); logBox.scrollTop = logBox.scrollHeight; });
-const samples = () => menu({"back": more, "wikipedia": () => showMe("wiki common wood pigeon"), "a web page": () => showMe("web bbc.co.uk/news"), "a question": () => showMe("choices What shall we work on? | Something new | Something half finished | Nothing, let's just talk")});
 const settle = s => { clearTimeout(calmDown); calmDown = setTimeout(() => feel("neutral"), s * 1000); };
 
 // ---------- her voice ----------
@@ -296,13 +355,13 @@ async function ask(text, checkOn = null) { // checkOn: set for a check in, and i
     await speak(o.say, o.ready, mine);
   }
   if (gone()) return; waitNote = ""; paint(); earsOff(); await reading; if (gone()) return; clearTimeout(humOff); humOff = setTimeout(cool, 8000); busy = false; calling = null; lastTouch = clock; if (total) usage(total); if (state !== "idle") { setState("idle"); settle(feeling === "dead" ? 5 : 3); } home(!!reply);
-  if ((handsFree && !hushed || inCall) && reply && !micOff) { await rest(.3); if (!gone() && !mic && nav.querySelector("button")?.textContent !== "back") listen(); }
+  if ((handsFree && !hushed || inCall) && reply && !micOff) { await rest(.3); if (!gone() && !mic) listen(); }
 }
 function cutOff() { spoke = state === "talking"; hush(); post("stop").catch(() => {}); setState("idle"); feel("neutral"); show(said, "Go on, I'm listening when you are."); home(); if (inCall && !micOff) listen(); }
 
 // "check in" shows your last message and pokes Olive with it, so she can say where things stand without doing it again
 const POKE = "[check in]";
-const fromPC = history => history.map(([w, s]) => w === "Them" ? ["You", s.includes(POKE) ? "check in" : s] : w === "Marple" || /^Marple:/i.test(s) ? ["Marple", s.replace(/^Marple:\s*/i, "")] : w === "Claude Code" ? ["Claude", unmark(s)] : ["Olive", s]);
+const fromPC = history => history.map(([w, s]) => w === "Them" ? ["You", s.includes(POKE) ? "check in" : s] : w === "Marple" || /^Marple:/i.test(s) ? ["Marple", s.replace(/^Marple:\s*/i, "")] : w === "Claude Code" ? ["Claude", unmark(s)] : ["OpenCode", "Muse", "Sonnet"].includes(w) ? [w, unmark(s)] : ["Olive", s]);
 let checking = false;
 async function checkIn() {
   if (busy) return show(said, "I'm still working on your last request.");
@@ -324,22 +383,21 @@ async function checkIn() {
   } finally { checking = false; }
 }
 
-// check in and Claude Code's last request, one tap each. They have their own row, so no menu can swap them away
+// check in and Claude Code's last request, one tap each. They have their own row, so nothing can swap them away
+function tapCheckIn() {
+  if (delivering) return show(said, "I'm still working on your last request."); // your words are still on their way
+  wake(); if (mic) { letGo(); setState("idle"); home(); } checkIn();
+}
 {
   const row = el("div"); row.id = "quick";
   const add = (name, run) => { const b = el("button", "", name); b.type = "button"; b.onclick = () => { lastTouch = clock; run(); }; row.append(b); };
-  add("check in", () => {
-    if (delivering) return show(said, "I'm still working on your last request."); // your words are still on their way
-    wake(); if (mic) { letGo(); setState("idle"); home(); } checkIn();
-  });
-  add("last request", async () => { // it lives in Claude Code's own menu, so open that and press it
-    const before = lastMenu, find = () => [...document.querySelectorAll("nav button, #windows button")].find(b => /^last request/i.test(b.textContent));
-    claudeMenu(); let b; for (let i = 0; i < 50 && !(b = find()); i++) await rest(.1);
-    if (!b) return show(said, "I couldn't find a last request.");
-    const inMenu = b.parentElement === nav; b.click(); if (inMenu && b.isConnected) menu(lastMenu["last request"] ? before : lastMenu, true); // put your buttons back
-  });
-  add("poem", () => recordPoem());
+  add("check in", tapCheckIn);
+  add("last request", () => showLast());
+  add("repeat that", () => { letGo(); if (!busy && !party && !tune) home(); repeatLast(); });
   nav.before(row);
+  // --floor is how much of the screen the buttons and everything under them take, so big cards can stop above them
+  const floor = () => document.body.style.setProperty("--floor", `${Math.round(innerHeight - row.getBoundingClientRect().top) + 6}px`);
+  if (window.ResizeObserver) { const seen = new ResizeObserver(floor); for (const e of [document.body, row, nav, form, foot]) seen.observe(e); } addEventListener("resize", floor); setInterval(floor, 1000);
 }
 
 // "yes" is only a chat reply, the same as typing it. It never approves a waiting change.
@@ -356,18 +414,32 @@ async function earsOpen(mine) {
   if (barge || !bargeIn || !micOk || mute || micOff || hushed || document.hidden && !inCall) return; const waiting = barge = {};
   const m = await openMic(true, true); if (barge !== waiting || mine !== take) return m?.close(); barge = m; if (!m) return;
   const out = new Float32Array(1024), rms = a => Math.sqrt(a.reduce((s, x) => s + x * x, 0) / a.length);
-  let bits = [], echoes = [], floor = .01, leak = 0, hers = 0, heard = 0, voiced = 0, run = 0, gap = 0;
+  let bits = [], echoes = [], floor = .01, leak = 0, hers = 0, heard = 0, voiced = 0, run = 0, gap = 0, check = null; // check: a sound that might be you, while the PC writes it down
+  // loud isn't enough, because her own voice can be loud too: she only stops if the words aren't hers
+  const weigh = async () => {
+    let text = null; try { const r = await Promise.race([post("hear", wav(bits.slice(check.from))), rest(4)]); if (r?.ok) text = (await r.json()).text; } catch {}
+    if (barge !== m) return; if (text !== null && onlyHer(text)) { check = null; voiced = run = gap = 0; return; }
+    const before = bits.slice(check.from); barge = null; spoke = true; post("stop").catch(() => {}); listen(m, before); // nothing you said meanwhile is lost
+  };
   m.tape.port.onmessage = ({data}) => {
-    if (barge !== m) return; bits.push(data); if (bits.length > 200) bits.shift();
+    if (barge !== m) return; bits.push(data); if (bits.length > 200 && !check) bits.shift();
     ear.getFloatTimeDomainData(out); const o = rms(out), s = rms(data); hers = Math.max(o, hers * .985); // her recent loudness, allowing for the speaker's delay
     if (hers < .01) { floor = s < floor ? mix(floor, s, .05) : floor * 1.0004; if (!heard) return; } // nothing to talk over until she has started
     else if (heard < 9600) { heard += data.length; if (hers > .02) echoes.push(s / hers); if (heard >= 9600) { leak = Math.min(.5, echoes.sort((a, b) => a - b)[Math.floor(echoes.length * .75)] || 0); if (clearSound && leak > .05) earsOff(); } return; } // clear sound has nothing to cancel the echo, so on a loudspeaker she'd interrupt herself // first, learn how much of her own voice usually comes back, ignoring the odd spike
     const loudEnough = s > Math.max(clearSound ? .012 : .025, floor * 4, Math.min(.12, hers * leak * 1.6)); // never ask you to shout
     if (loudEnough) { voiced += data.length; gap = 0; } else gap += data.length;
     if (gap > 3200) voiced = run = 0; else if (voiced) run += data.length;
+    if (check) { check.more += data.length; if (!check.sent && (check.more >= 11200 || gap > 6400)) { check.sent = true; weigh(); } return; } // a second or so, enough to tell what was said
     if (voiced < 4800) return; // about a third of a second of you, so a cough or a clink won't do it
-    const before = bits.slice(-Math.ceil((run + 4800) / data.length)); barge = null; spoke = true; post("stop").catch(() => {}); listen(m, before);
+    check = {from: Math.max(0, bits.length - Math.ceil((run + 4800) / data.length)), more: 0};
   };
+}
+// true if what came through the mic is only what she's saying herself, or no words at all
+function onlyHer(text) {
+  const words = s => s.toLowerCase().replace(/['’]/g, "").match(/[a-z0-9]+/g) || [];
+  const said = words([chat.findLast(([w]) => w !== "You")?.[1] || "", ...(track?.lines.map(l => l.text) || [])].join(" ")), mine = words(text), known = new Set(said), pairs = new Set(said.map((w, i) => w + " " + said[i + 1]));
+  if (mine.length < 3) return mine.every(w => known.has(w)); // "stop" or "wait" still cuts in, unless she just said it
+  return mine.slice(1).filter((w, i) => pairs.has(mine[i] + " " + w)).length / (mine.length - 1) >= .4; // her words come back in her order
 }
 
 // ---------- the call: hang up, mute, and bigger or smaller ----------
@@ -384,13 +456,15 @@ const micButton = barButton("mute", () => {
   if (!micOff) { if (mic) resumeTurn(mic); else if (busy && state === "talking") earsOpen(take); else if (inCall && !busy && !delivering) listen(); return; }
   earsOff(); if (mic) pauseTurn(mic); for (const m of [...mics]) if (m !== mic) m.close();
   party = null;
-}), hangButton = barButton("hang", () => hangUp()), viewButton = barButton("grow", () => { view = view === "big" ? "small" : "big"; keep.set("view", view); for (const n in roost) roost[n].away = null; barLook(); applyView(); }), menuButton = barButton("extras", () => { lastTouch = clock; menuOpen ? closeMenu() : extras(); });
+}), hangButton = barButton("hang", () => hangUp()), viewButton = barButton("grow", () => { view = view === "big" ? "small" : "big"; keep.set("view", view); for (const n in roost) roost[n].away = null; barLook(); applyView(); }), menuButton = barButton("extras", () => { lastTouch = clock; menuSheet ? closeMenu() : openMenu(); });
 function barLook() {
-  hangButton.hidden = !inCall; try { window.OliveApp?.call(inCall || !!poem); } catch {} /* the Android app keeps the call going in the background */ face(hangButton, "hang", "hang up"); face(micButton, micOff ? "off" : "mic", micOff ? "microphone muted, tap to unmute" : "microphone on, tap to mute", micOff ? "muted" : ""); micButton.setAttribute("aria-pressed", micOff);
+  hangButton.hidden = !inCall; try { window.OliveApp?.call(inCall || !!poem); } catch {} /* the Android app keeps the call going in the background */ face(hangButton, "hang", "hang up, and send what you've said"); face(micButton, micOff ? "off" : "mic", micOff ? "microphone muted, tap to unmute" : "microphone on, tap to mute", micOff ? "muted" : ""); micButton.setAttribute("aria-pressed", micOff);
   face(viewButton, view === "big" ? "shrink" : "grow", view === "big" ? "smaller pigeon, more messages" : "bigger pigeon"); face(menuButton, "menu", "menu");
 }
 const nudge = () => micButton.animate?.([{scale: 1}, {scale: 1.25}, {scale: 1}], 450); // for when you ask to talk while muted
-bar.id = "callbar"; bar.append(hangButton, menuButton, micButton, viewButton); room.append(bar); barLook(); // bottom right: hang up goes first, so the others never shift
+// "I'm done" sits beside hang up: it sends what you've said and the call carries on
+const doneButton = barButton("done", () => { lastTouch = clock; finish(); }); doneButton.textContent = "I'm done"; doneButton.hidden = true; setInterval(() => { doneButton.hidden = !mic; }, 200);
+bar.id = "callbar"; bar.append(doneButton, hangButton, menuButton, micButton, viewButton); room.append(bar); barLook(); // bottom right: hang up goes first, so the others never shift
 { const i = form.querySelector("input"); i.addEventListener("focus", () => { typing = narrow(); applyView(); }); i.addEventListener("blur", () => setTimeout(() => { typing = false; applyView(); }, 250)); i.addEventListener("input", () => { if (!mic) keep.set("unsent", i.value); }); }
 // stops listening without losing anything: whatever you'd said goes in the message box
 function letGo() {
@@ -399,13 +473,17 @@ function letGo() {
 }
 function hangUp(why = "") {
   if (poem) return poem.finish?.();
-  const had = !!mic && !!(mic.words || mic.parts.some(Boolean)), going = busy || delivering; inCall = false; letGo(); earsOff();
+  const had = !!mic && !!(mic.words || mic.heard || mic.parts.some(Boolean)), going = busy || delivering;
+  if (had && !why && !mic.gone) { // what you've said goes, the call ends, and the answer comes in writing
+    inCall = false; quietNext = true; earsOff(); barLook(); finish().finally(() => { for (const m of [...mics]) m.close(); letLineGo(); cool(); }); return show(said, "Call ended. I've sent what you said, and I'll write the answer here.");
+  }
+  inCall = false; letGo(); earsOff();
   if (delivering) quietNext = true; // what you said still gets sent, and the answer comes in writing
   if (busy) { hushed = true; skips++; try { playing?.stop(); } catch {} speaker = null; unrest?.(); } else if (!delivering) { hush(); setState("idle"); feel("neutral"); show(you, ""); home(); }
   for (const m of [...mics]) m.close(); letLineGo(); if (!going) cool(); barLook(); show(said, why || (had ? "Call ended. What you'd said is there as a message that didn't send." : going ? "Call ended. I'll write the rest here." : "Call ended."));
 }
 // something to tell you: only when nobody's mid-sentence. In a call she's always listening, so a silent mic counts as free
-const free = () => !poem && !busy && !delivering && !party && !tune && (!document.hidden || inCall) && nav.querySelector("button")?.textContent !== "back" && (mic ? !mic.any && !mic.words && !mic.parts.length : state === "idle");
+const free = () => !poem && !busy && !delivering && !party && !tune && (!document.hidden || inCall) && (mic ? !mic.any && !mic.words && !mic.parts.length : state === "idle");
 const afterNews = () => { home(); if (inCall && !micOff) listen(); };
 
 // ---------- your voice: written down while you're still talking ----------
@@ -430,8 +508,15 @@ function wav(chunks) {
   put(0, "RIFF"); b.setUint32(4, 36 + n * 2, true); put(8, "WAVEfmt "); b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 1, true); b.setUint32(24, 16000, true); b.setUint32(28, 32000, true); b.setUint16(32, 2, true); b.setUint16(34, 16, true); put(36, "data"); b.setUint32(40, n * 2, true);
   let o = 44; for (const c of chunks) for (const x of c) { b.setInt16(o, clamp(x, -1, 1) * 32767, true); o += 2; } return b.buffer;
 }
+// asking to talk while muted never unmutes by itself: the button changes, and a second press does it
+function askUnmute() {
+  const b = [...nav.querySelectorAll("button")].find(x => x.dataset.name === "talk to Olive" || x.dataset.armed); nudge(); if (!b) return;
+  if (b.dataset.armed) { const was = inCall; micButton.onclick(); if (!was && !mic) listen(); return; }
+  b.dataset.armed = "yes"; b.classList.add("armed"); b.textContent = "press again to unmute"; navigator.vibrate?.(60);
+  setTimeout(() => { if (b.isConnected && micOff) { delete b.dataset.armed; b.classList.remove("armed"); b.textContent = b.dataset.name; } }, 5000);
+}
 async function listen(already = null, before = []) { // both are only used when you talk over her
-  if (poem) return; if (micOff) return nudge();
+  if (poem) return; if (micOff) return askUnmute();
   inCall = true; barLook(); const cut = spoke; hush(); spoke = cut; const mine = take; lastTouch = clock; feel("neutral"); show(you, ""); show(said, "One second..."); menu({"cancel": quit}); wake().then(() => { if (inCall && !mute) { warm().catch(() => {}); stayAwake(); } });
   const m = already || await openMic(true); if (mine !== take) return m?.close(); if (!m) { if (micOff) { show(said, ""); nudge(); } else { inCall = false; barLook(); } return home(); }
   const length = before.reduce((a, c) => a + c.length, 0), cutIn = length > 0;
@@ -491,6 +576,7 @@ function withoutEcho(text) {
     let i = -1; for (let k = at + 1; k < Math.min(hers.length, at < 0 ? hers.length : at + 7); k++) if (heard[n] && same(heard[n], hers[k]) && (at >= 0 || same(heard[n + 1] || "", hers[k + 1] || "-"))) { i = k; break; }
     if (i >= 0) { at = i; hits++; if (hits >= 4 && hits / (n + 1) >= .5) cut = n + 1; } else if (n - cut > 6 && n > 8) break;
   }
+  const end = heard.filter(Boolean); if (end.length >= 3 && end.length <= hers.length && hers.slice(-end.length).every((w, i) => same(w, end[i]))) return ""; // just the last few words of hers, trailing in
   return cut ? all.slice(cut).join(" ").replace(/^[\s.,!?]+/, "") : text;
 }
 const louder = chunk => { let top = 0; for (const c of chunk) for (const x of c) top = Math.max(top, Math.abs(x)); return top > .0005 ? chunk.map(c => c.map(x => x * .7 / top)) : null; };

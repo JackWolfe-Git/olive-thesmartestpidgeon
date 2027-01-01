@@ -6,7 +6,7 @@ The words of your chats are kept on this PC in Olive's memory (memory.py), unles
 import base64, gc, io, json, mimetypes, os, pathlib, queue, re, subprocess, sys, threading, time, urllib.parse, wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import numpy as np
-import attachments, claude_code, jobs as work, memory as mem, poems as poetry, show
+import attachments, claude_code, jobs as work, memory as mem, notices, poems as poetry, show, tiny
 from devices import JOIN, SHUT, UNSURE, Devices
 from settings import CLAUDE, DATA, ENV, NAME, PORT, PROJECT
 
@@ -17,7 +17,11 @@ MOODS = ["neutral", "happy", "excited", "laughing", "love", "proud", "cool", "th
 
 # ---------- hearing ----------
 class Ears:
-    def __init__(self): self.lock, self.model, self.used = threading.Lock(), None, time.time()
+    """Two ways to hear. Careful (Parakeet) makes fewer mistakes. Quick (TinyASR) is faster and far lighter. Poems always use the careful one."""
+    def __init__(self): self.lock, self.model, self.used = threading.Lock(), None, time.time(); self.small = tiny.Tiny(); self.choice = DATA / "hearing.txt"
+    def quick(self):
+        try: return self.choice.read_text("utf-8").strip() == "quick" and tiny.there()
+        except OSError: return False
     def ready(self):
         if self.model is None:
             import onnx_asr, onnxruntime as rt
@@ -26,6 +30,7 @@ class Ears:
             self.model.recognize(np.zeros(RATE, np.float32), sample_rate=RATE)
         self.used = time.time(); return self.model
     def warm(self):
+        if self.quick(): return
         with self.lock: self.ready()
     def rest(self):
         with self.lock:
@@ -38,6 +43,9 @@ class Ears:
             cut = a + int(np.argmin(loud)) * step + step * 3 // 2; yield x[:cut]; x = x[cut:]
         yield x
     def write_down(self, x):
+        if self.quick():
+            try: return named(self.small.hear(x))
+            except (OSError, RuntimeError, ValueError) as e: print("quick hearing failed, using the careful one:", repr(e)[:200], flush=True)
         with self.lock:
             m = self.ready(); text = " ".join(m.recognize(p, sample_rate=RATE).strip() for p in self.pieces(x) if len(p) > RATE // 5).strip(); self.used = time.time()
         return named(text)
@@ -185,8 +193,9 @@ LISTEN = """
 
 ears, live, voice, marple, brain, jobs = Ears(), Live(), Voice("vctk.onnx", "p249"), Voice("alba.onnx"), Brain(), work.Jobs(PORT)
 door, code, memory = Devices(), claude_code.Code(), mem.Memory()
-poems = poetry.Poems(ears, [CLAUDE, "-p", "--model", "sonnet", "--effort", "low", "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--settings", mem.KEEP, "--disable-slash-commands", "--no-session-persistence"])
-def mabel_said(j): memory.heard(brain.chat, "Mabel Marple", j["text"]); brain.history.append(("Marple", j["text"]))
+poems = poetry.Poems(ears, [CLAUDE, "-p", "--model", "sonnet", "--effort", "low", "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--settings", mem.KEEP, "--disable-slash-commands", "--no-session-persistence"], lambda: notices.agreed("claude"))
+def mabel_said(j):
+    who = jobs.who(j); memory.heard(brain.chat, who, j["text"]); brain.history.append(("Marple" if who == "Mabel Marple" else who, j["text"]))
 jobs.tell = mabel_said; code.tell = lambda r: brain.history.append(("Claude Code", r["reply"]))  # so both are still in the chat after a refresh
 
 def sentences(events):
@@ -237,6 +246,9 @@ class Handler(BaseHTTPRequestHandler):
         return False
     def do_GET(self):
         if self.path == "/health": return self.reply(200, b"ok", "text/plain")
+        if self.path == "/muse" and door.helper(self.headers) == "muse":  # the one thing Muse may open. "0" means nothing's waiting, so an empty check costs it almost nothing
+            if not notices.agreed("muse"): return self.reply(403, b"Olive's owner hasn't switched this on.", "text/plain")
+            o = jobs.muse_next(); return self.reply(200, o) if o else self.reply(200, b"0", "text/plain")
         if not self.let_in(self.path): return
         if self.path.startswith("/shelf?"):
             f = show.photos().get(urllib.parse.unquote(self.path[7:])); return self.reply(200, f.read_bytes(), show.KINDS[f.suffix.lower()]) if f else self.reply(404, {})
@@ -255,10 +267,16 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(200, (HERE / "olive.html").read_bytes(), "text/html; charset=utf-8")
     def do_POST(self):
         size = int(self.headers.get("Content-Length") or 0)
+        if self.path == "/muse" and door.helper(self.headers) == "muse":
+            if not 0 < size <= 60000: self.close_connection = True; return self.reply(400, {"problem": "Send up to 60,000 characters, as JSON."})
+            try: q = json.loads(self.rfile.read(size)); ok = notices.agreed("muse") and jobs.muse_done(str(q["id"]), q.get("answer"), q.get("failed"))
+            except (ValueError, KeyError, TypeError, AttributeError): return self.reply(400, {"problem": 'Send JSON with "id" and "answer".'})
+            return self.reply(200 if ok else 409, {"ok": True} if ok else {"problem": "That task isn't waiting for an answer. It may have been withdrawn or already answered."})
         if not self.let_in(self.path): return
         # The custom header stops other websites from using this.
         if self.headers.get("X-Olive") != "1" or not 0 <= size <= (attachments.MOST if self.path == "/attach" else LIMIT): self.close_connection = True; return self.reply(400, {"problem": "That was too big to send." if size > LIMIT else "The PC didn't understand that. Reload the page."})
-        data, job = self.rfile.read(size), {"/hear": self.hear, "/live": self.live, "/show": self.show, "/ask": self.ask, "/stop": self.stop, "/new": self.new, "/chat": self.chat, "/jobs": self.jobs, "/job": self.job, "/voice": self.voice, "/undo": self.undo, "/join": lambda _: self.reply(200, {"state": "yes"}), "/attach": self.attach, "/code": self.code, "/code-send": self.code_send, "/code-do": self.code_do, "/code-fresh": self.code_fresh, "/restart": self.restart, "/devices": lambda _: self.reply(200, door.all(self.who)), "/device": self.device, "/memory": self.memory, "/poems": self.poem, "/poem-part": self.poem_part, "/goals": lambda _: self.reply(200, {"list": memory.board(), "guide": (HERE / "setup-guide.md").read_text("utf-8-sig")}), "/line": self.line}.get(self.path)
+        data, job = self.rfile.read(size), {"/hear": self.hear, "/live": self.live, "/show": self.show, "/ask": self.ask, "/stop": self.stop, "/new": self.new, "/chat": self.chat, "/jobs": self.jobs, "/job": self.job, "/voice": self.voice, "/undo": self.undo, "/join": lambda _: self.reply(200, {"state": "yes"}), "/attach": self.attach, "/code": self.code, "/code-send": self.code_send, "/code-do": self.code_do, "/code-fresh": self.code_fresh, "/restart": self.restart, "/devices": lambda _: self.reply(200, door.all(self.who)), "/device": self.device, "/memory": self.memory, "/poems": self.poem, "/poem-part": self.poem_part, "/goals": lambda _: self.reply(200, {"list": memory.board(), "guide": (HERE / "setup-guide.md").read_text("utf-8-sig")}), "/line": self.line, "/mabel": self.mabel, "/flock": self.flock, "/notices": self.notices, "/hearing": self.hearing, "/prompts": self.prompts}.get(self.path)
+        if self.path in ("/ask", "/mabel", "/code-send") and notices.missing(*notices.FIRST): return self.reply(409, {"problem": "Open Olive and accept the risks first. Nothing has been sent."})
         return job(data) if job else self.reply(404, {})
     def hear(self, data):
         try:
@@ -283,6 +301,46 @@ class Handler(BaseHTTPRequestHandler):
         ok = jobs.tap(id, do)
         if ok and do == "use": brain.stop()  # so a new personality takes hold
         self.reply(200 if ok else 409, {"ok": ok})
+    def mabel(self, data):
+        """The direct route: the owner's own words go to Mabel as a job, with nothing of Olive's added."""
+        try: q = json.loads(data); kind, words = str(q["kind"]), str(q["words"]).strip(); files = [str(x) for x in list(q.get("files") or [])[:5]]; assert kind in ("olive", "research")
+        except Exception: return self.reply(400, {"problem": "The PC didn't understand that. Reload the page."})
+        if not words: return self.reply(409, {"problem": "Say or type what you'd like first."})
+        if len(words) > 3000: return self.reply(409, {"problem": "That's too long for one of Mabel's jobs. Shorten it, or send it to Claude Code."})
+        try: files = [str(attachments.find(x)) for x in files] if kind == "olive" else []
+        except attachments.Refused as e: return self.reply(415, {"problem": str(e)})
+        if not jobs.start(f"{kind} {words}", [], files): return self.reply(409, {"problem": "Mabel couldn't take that one."})
+        said = f"(To Mabel, directly) {words}"; memory.heard(brain.chat, "Them", said); brain.history.append(("Them", said)); self.reply(200, {"ok": True})
+    def flock(self, data):
+        """Every helper and how it is, or one question to several of them, in the owner's own words."""
+        try: q = json.loads(data or b"{}"); assert isinstance(q, dict)
+        except Exception: return self.reply(400, {"problem": "The PC didn't understand that. Reload the page."})
+        if "words" not in q: return self.reply(200, {"helpers": jobs.helpers()})
+        try: words, to = str(q["words"]).strip(), [str(x) for x in list(q.get("to") or [])[:10]]; jobs.ask_flock(words, to)
+        except work.Refused as e: return self.reply(409, {"problem": str(e)})
+        said = f"(To {', '.join(work.providers.PROVIDERS[k]['name'] for k in to if k in work.providers.PROVIDERS)}) {words[:3000]}"; memory.heard(brain.chat, "Them", said); brain.history.append(("Them", said)); self.reply(200, {"ok": True, "said": said})
+    def notices(self, data):
+        try: q = json.loads(data or b"{}"); keys = [str(k) for k in list(q.get("agree") or [])]
+        except Exception: return self.reply(400, {"problem": "The PC didn't understand that. Reload the page."})
+        if keys: notices.agree(keys, self.who)
+        self.reply(200, notices.show())
+    def hearing(self, data):
+        try: pick = json.loads(data or b"{}").get("pick")
+        except Exception: return self.reply(400, {"problem": "The PC didn't understand that. Reload the page."})
+        if pick in ("quick", "careful"): ears.choice.write_text(pick, "utf-8"); threading.Thread(target=ears.warm, daemon=True).start()
+        self.reply(200, {"there": tiny.there(), "now": "quick" if ears.quick() else "careful"})
+    def prompts(self, data):
+        """The owner's own menu buttons, kept on the PC so every device has them."""
+        f = DATA / "buttons.json"
+        try:
+            q = json.loads(data or b"{}")
+            if "list" in q:
+                keep = [{"name": str(x["name"]).strip()[:40], "text": str(x["text"]).strip()[:4000], "send": x.get("send") is not False} for x in list(q["list"])[:40]]; assert all(x["name"] and x["text"] for x in keep)
+                new = f.with_suffix(".new"); new.write_text(json.dumps(keep, ensure_ascii=False), "utf-8"); os.replace(new, f)
+        except Exception: return self.reply(400, {"problem": "That button needs a name and some words."})
+        try: mine = json.loads(f.read_text("utf-8"))
+        except (OSError, ValueError): mine = []
+        self.reply(200, {"list": mine})
     def attach(self, data):
         try: self.reply(200, attachments.keep(urllib.parse.unquote(self.headers.get("X-Name", "file")), data))
         except attachments.Refused as e: self.reply(415, {"problem": str(e)})
@@ -320,12 +378,13 @@ class Handler(BaseHTTPRequestHandler):
     def poem_part(self, data): self.poem_try(lambda: poems.part(self.headers.get("X-Poem", ""), self.headers.get("X-Part", ""), data) or {"ok": True})
     def device(self, data):
         def go(q):
+            if q.get("do") == "helper" and not notices.agreed("muse"): raise claude_code.Problem("Accept Muse's risks first: menu, then risks and licences.")
             if not door.decide(str(q.get("id")), str(q.get("do")), self.who): raise claude_code.Problem("That device isn't asking any more.")
         self.code_try(data, go)
     def restart(self, data):
         def go(q):
             if not os.environ.get("OLIVE_KEEPER"): raise claude_code.Problem("Olive wasn't started with Start Olive, so it can't restart itself. Use Stop Olive, then Start Olive, on the PC.")
-            if code.busy() or any(j["state"] == "working" for j in jobs.all): raise claude_code.Problem("There's work in progress. Wait for it to finish, or stop it first.")
+            if code.busy() or jobs.busy(): raise claude_code.Problem("There's work in progress. Wait for it to finish, or stop it first.")
             r = code.last()
             if r and r.get("backup"): (DATA / "rollback.txt").write_text(r["backup"], "utf-8")
             if r and r.get("restart"): code.set(r, restart=False)
@@ -338,7 +397,7 @@ class Handler(BaseHTTPRequestHandler):
         except Exception: return self.reply(400, {})
         try: j = jobs.get(str(json.loads(data)["id"])); assert j and j.get("say")
         except Exception: return self.reply(400, {})
-        self.reply(200, {"sound": marple.say(j["say"])})
+        self.reply(200, {"sound": (voice if j["kind"] in work.HELPERS else marple).say(j["say"])})  # Olive passes on other providers' news
     def line(self, data):
         """Makes the sound for one written line again, so anything in the chat can be heard. Made on this PC, so it costs no tokens."""
         try: q = json.loads(data); text = str(q["text"]).strip()[:600]; assert text; who = q.get("who")
