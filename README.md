@@ -11,6 +11,7 @@ a computer can never be held accountable, therefore a computer must never make a
 Open source, not for profit, APK bridge to agentic CLI, with personality, poetry and pidgeons
 
 contact ginger@deadmanifesto.com for inquiries
+
 contact legal@deadmanifesto.com for requests
 
 
