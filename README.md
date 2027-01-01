@@ -14,6 +14,9 @@ contact ginger@deadmanifesto.com for inquiries
 
 contact legal@deadmanifesto.com for requests
 
+independent project, no affiliation with any organisation
+© deadmanifesto 2027
+
 
 # Olive, the smartest pidgeon
 
