@@ -1,6 +1,6 @@
 // ---------- talking with Olive ----------
 const said = $("#said"), you = $("#you"), foot = $(".credit"), logBox = $("#log"), form = $("#type"), rest = s => new Promise(r => setTimeout(r, s * 1000));
-let audio, ear, wave, playing = null, mic = null, take = 0, busy = false, spoke = false, mute = false, chat = [], calmDown, lastTouch = 0, pokes = 0, tune = null, party = null;
+let audio, ear, wave, playing = null, mic = null, take = 0, busy = false, spoke = false, mute = false, chat = [], calmDown, poem = null, lastTouch = 0, pokes = 0, tune = null, party = null;
 const keep = {get: (k, d) => { try { return localStorage.getItem("olive-" + k) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem("olive-" + k, v); } catch {} }};
 let handsFree = keep.get("hands-free", "no") === "yes", brainy = keep.get("brain", "clever");
 let bargeIn = keep.get("barge-in", "yes") === "yes", barge = null, micOk = false;
@@ -10,7 +10,7 @@ const thinker = b => keep.get("model-" + b, `the ${b} brain`); // the model the 
 // how loud she is, or you are, drives the birds and the room
 const level = (n, buf, gain) => { n.getFloatTimeDomainData(buf); let s = 0; for (const x of buf) s += x * x; return clamp(Math.sqrt(s / buf.length) * gain); };
 function hear(dt) {
-  const v = {olive: speaker === "olive" ? (mute ? voice(clock) : ear ? level(ear, wave, 7) : 0) : 0, marple: speaker === "marple" ? (mute ? voice(clock) : ear ? level(ear, wave, 7) : 0) : 0, you: mic?.ear && !mic.paused ? level(mic.ear, mic.buf, 9) : 0};
+  const v = {olive: speaker === "olive" ? (mute ? voice(clock) : ear ? level(ear, wave, 7) : 0) : 0, marple: speaker === "marple" ? (mute ? voice(clock) : ear ? level(ear, wave, 7) : 0) : 0, you: mic?.ear && !mic.paused ? level(mic.ear, mic.buf, 9) : poem?.ear && !poem.ended ? level(poem.ear, poem.buf, 9) : 0};
   for (const n in loud) loud[n] += (v[n] - loud[n]) * (1 - Math.exp(-dt * (v[n] > loud[n] ? 40 : 14)));
   if (feeling === "dancing") keepTime(dt); else if (!busy && !mic && !still && state === "idle" && feeling === "neutral" && clock - lastTouch > 90) feel("sleepy");
 }
@@ -29,7 +29,7 @@ const usage = u => { // a moving newsreel line; tap it for the details
 
 function home(replied) { menu({"talk to Olive": listen, ...(replied ? {"yes": sayYes} : {}), }); }
 // everything else lives behind the menu button. Opening it never touches a turn or a reply that's under way
-const extras = () => { const first = run => () => { letGo(); closeMenu(); run(); }; menu({"back": closeMenu, "goals": () => goalsBox(), "check in": first(checkIn), "setup guide": () => guideBox(), "screenshot": first(() => { home(); takeShots().then(why => show(said, why.trim() || "Screenshot attached. Say or type what's wrong.")); }),"repeat that": first(repeatLast), "moods": first(moods), "dance": first(() => dance()), "more": more}); };
+const extras = () => { const first = run => () => { letGo(); closeMenu(); run(); }; menu({"back": closeMenu, "goals": () => goalsBox(), "poems": () => poemsBox(), "check in": first(checkIn), "setup guide": () => guideBox(), "screenshot": first(() => { home(); takeShots().then(why => show(said, why.trim() || "Screenshot attached. Say or type what's wrong.")); }),"repeat that": first(repeatLast), "moods": first(moods), "dance": first(() => dance()), "more": more}); };
 const moods = () => { hush(); setState("idle"); const list = {"back": () => { feel("neutral"); home(); }}; for (const n of Object.keys(FEEL)) if (n !== "neutral" && n !== "dancing") list[n] = () => { clearTimeout(calmDown); feeling = "neutral"; feel(n); }; menu(list); };
 const more = () => menu({"back": extras,
   [clearSound ? "sound: clear" : "sound: call"]: () => { clearSound = !clearSound; keep.set("clear-sound", clearSound ? "yes" : "no"); if (!mic) letLineGo(); show(said, clearSound ? "Clear: best sound, and I listen through the phone's own microphone." : "Call: I listen through your headset, but everything sounds more like a phone call."); more(); },
@@ -229,6 +229,7 @@ function jumpIn(box, span) { // true if that word belongs to what's being read
   thread.addEventListener("pointercancel", drop);
 }
 async function replay(name, text) {
+  if (poem) return;
   letGo(); hush(); const mine = take, who = name.toLowerCase(), gone = () => mine !== take; wake(); setState("idle"); feel("neutral"); show(you, ""); show(said, ""); home(who === "olive");
   const parts = clipsFor(who, text) || remake(who, text); if (!parts) return show(said, "There's nothing there to read.");
   await wake(); if (gone()) return; if (mute) return show(said, "I can't play sound just now.");
@@ -262,6 +263,7 @@ let calling = null, herLast = -99; // herLast: when she last stopped talking
 function hush() { take++; const was = busy; calling?.abort(); calling = null; try { playing?.stop(); } catch {} playing = null; speaker = null; busy = false; waitNote = ""; cool(); earsOff(); stopMusic(); clearTimeout(calmDown); return was; }
 
 async function ask(text, checkOn = null) { // checkOn: set for a check in, and is the message being checked on
+  if (poem) { form.querySelector("input").value ||= checkOn ? "" : text; return; } // nothing interrupts a recording. What you typed is still in the box
   if (!checkOn && !files.length && READ.test(text)) return readOut(text);
   if (!checkOn && LOOK_AT.test(text)) text += await takeShots();
   let sent = []; const before = take; if (files.length && !checkOn) { show(said, "Sending your files..."); thinkWith = thinker(checkOn ? "quick" : brainy); waitNote = "sending your files"; try { sent = await readyFiles(); } catch (e) { waitNote = ""; setState("idle"); feel("neutral"); home(); show(said, ""); return notSent(e.message, text); } if (before !== take) return; files = files.filter(f => !sent.includes(f)); drawTray(); }
@@ -336,6 +338,7 @@ async function checkIn() {
     if (!b) return show(said, "I couldn't find a last request.");
     const inMenu = b.parentElement === nav; b.click(); if (inMenu && b.isConnected) menu(lastMenu["last request"] ? before : lastMenu, true); // put your buttons back
   });
+  add("poem", () => recordPoem());
   nav.before(row);
 }
 
@@ -383,7 +386,7 @@ const micButton = barButton("mute", () => {
   party = null;
 }), hangButton = barButton("hang", () => hangUp()), viewButton = barButton("grow", () => { view = view === "big" ? "small" : "big"; keep.set("view", view); for (const n in roost) roost[n].away = null; barLook(); applyView(); }), menuButton = barButton("extras", () => { lastTouch = clock; menuOpen ? closeMenu() : extras(); });
 function barLook() {
-  hangButton.hidden = !inCall; try { window.OliveApp?.call(inCall); } catch {} /* the Android app keeps the call going in the background */ face(hangButton, "hang", "hang up"); face(micButton, micOff ? "off" : "mic", micOff ? "microphone muted, tap to unmute" : "microphone on, tap to mute", micOff ? "muted" : ""); micButton.setAttribute("aria-pressed", micOff);
+  hangButton.hidden = !inCall; try { window.OliveApp?.call(inCall || !!poem); } catch {} /* the Android app keeps the call going in the background */ face(hangButton, "hang", "hang up"); face(micButton, micOff ? "off" : "mic", micOff ? "microphone muted, tap to unmute" : "microphone on, tap to mute", micOff ? "muted" : ""); micButton.setAttribute("aria-pressed", micOff);
   face(viewButton, view === "big" ? "shrink" : "grow", view === "big" ? "smaller pigeon, more messages" : "bigger pigeon"); face(menuButton, "menu", "menu");
 }
 const nudge = () => micButton.animate?.([{scale: 1}, {scale: 1.25}, {scale: 1}], 450); // for when you ask to talk while muted
@@ -395,13 +398,14 @@ function letGo() {
   keep.set("failed", [keep.get("failed", ""), text].filter(Boolean).join(" ")); keep.set("spoken", "");
 }
 function hangUp(why = "") {
+  if (poem) return poem.finish?.();
   const had = !!mic && !!(mic.words || mic.parts.some(Boolean)), going = busy || delivering; inCall = false; letGo(); earsOff();
   if (delivering) quietNext = true; // what you said still gets sent, and the answer comes in writing
   if (busy) { hushed = true; skips++; try { playing?.stop(); } catch {} speaker = null; unrest?.(); } else if (!delivering) { hush(); setState("idle"); feel("neutral"); show(you, ""); home(); }
   for (const m of [...mics]) m.close(); letLineGo(); if (!going) cool(); barLook(); show(said, why || (had ? "Call ended. What you'd said is there as a message that didn't send." : going ? "Call ended. I'll write the rest here." : "Call ended."));
 }
 // something to tell you: only when nobody's mid-sentence. In a call she's always listening, so a silent mic counts as free
-const free = () => !busy && !delivering && !party && !tune && (!document.hidden || inCall) && nav.querySelector("button")?.textContent !== "back" && (mic ? !mic.any && !mic.words && !mic.parts.length : state === "idle");
+const free = () => !poem && !busy && !delivering && !party && !tune && (!document.hidden || inCall) && nav.querySelector("button")?.textContent !== "back" && (mic ? !mic.any && !mic.words && !mic.parts.length : state === "idle");
 const afterNews = () => { home(); if (inCall && !micOff) listen(); };
 
 // ---------- your voice: written down while you're still talking ----------
@@ -427,7 +431,7 @@ function wav(chunks) {
   let o = 44; for (const c of chunks) for (const x of c) { b.setInt16(o, clamp(x, -1, 1) * 32767, true); o += 2; } return b.buffer;
 }
 async function listen(already = null, before = []) { // both are only used when you talk over her
-  if (micOff) return nudge();
+  if (poem) return; if (micOff) return nudge();
   inCall = true; barLook(); const cut = spoke; hush(); spoke = cut; const mine = take; lastTouch = clock; feel("neutral"); show(you, ""); show(said, "One second..."); menu({"cancel": quit}); wake().then(() => { if (inCall && !mute) { warm().catch(() => {}); stayAwake(); } });
   const m = already || await openMic(true); if (mine !== take) return m?.close(); if (!m) { if (micOff) { show(said, ""); nudge(); } else { inCall = false; barLook(); } return home(); }
   const length = before.reduce((a, c) => a + c.length, 0), cutIn = length > 0;

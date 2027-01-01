@@ -65,7 +65,7 @@ function drawRequest(r) {
   openWindow({title: "Claude Code" + ({asking: ": needs you", failed: ": problem", stopped: ": stopped", done: ": finished"}[r.state] || ""), text: lines.filter(Boolean).join("\n"), links: true, buttons: b}, key, !news || r.state === "asking"); findWindow(key)?.classList.add("tall"); const body = findWindow(key)?.querySelector(".body"); if (body) body.scrollTop = live ? body.scrollHeight : 0;
 }
 function drawAsk(r, again) {
-  const a = r.ask, key = "ask" + a?.n; for (const w of opened()) if (/^ask/.test(w.key || "") && w.key !== key) closeWindow(w); if (!a || (shown[key] && !again)) return; shown[key] = {}; const born = performance.now(), ready = run => () => { if (performance.now() - born > 700) run(); }; // not the tail of another tap
+  const a = r.ask, key = "ask" + a?.n, pile = r.together || []; if (!a) { const m = findWindow("many"); if (m) closeWindow(m); } if (a && shown[key] && pile.length > (shown[key].pile || 1) && findWindow(key)) again = true; for (const w of opened()) if (/^ask/.test(w.key || "") && w.key !== key) closeWindow(w); if (!a || (shown[key] && !again)) return; shown[key] = {pile: pile.length}; const born = performance.now(), ready = run => () => { if (performance.now() - born > 700) run(); }; // not the tail of another tap
   if (a.questions) {
     const box = el("div", "compose"), answers = {}; for (const q of a.questions) {
       const row = el("div", "pick"), other = el("input"), picked = new Set(); other.placeholder = "or type your own answer"; other.setAttribute("aria-label", "your own answer"); const set = () => { answers[q.question] = other.value.trim() || [...picked].join(", "); }; other.oninput = set;
@@ -73,8 +73,14 @@ function drawAsk(r, again) {
     }
     box.append(btn("answer", ready(() => { if (a.questions.every(q => answers[q.question])) { closeWindow(findWindow(key)); doCode(r, "answer", {n: a.n, answers}); } else show(said, "Answer each question first."); }), "go"), btn("skip it", ready(() => { closeWindow(findWindow(key)); doCode(r, "no", {n: a.n}); }))); openWindow({title: "Claude Code asks", node: box}, key); return;
   }
-  const say = what => ready(() => { closeWindow(findWindow(key)); doCode(r, what, {n: a.n}); }), box = el("div", "compose"); if (a.note) box.append(el("p", "why", a.note)); const code = el("pre"); for (const l of a.detail.split("\n")) code.append(el("div", l.startsWith("==") ? "file" : l[0] === "+" ? "new" : l[0] === "-" ? "old" : "", l || " ")); box.append(el("p", "", `Claude Code wants to ${a.title}:`), code, btn("allow once", say("allow"), "go")); if (a.edits) box.append(btn("allow edits for this request", say("edits"))); box.append(btn("no", say("no")));
+  const say = what => ready(() => { closeWindow(findWindow(key)); doCode(r, what, {n: a.n}); }), box = el("div", "compose"); if (a.note) box.append(el("p", "why", a.note)); const code = el("pre"); for (const l of a.detail.split("\n")) code.append(el("div", l.startsWith("==") ? "file" : l[0] === "+" ? "new" : l[0] === "-" ? "old" : "", l || " ")); box.append(el("p", "", `Claude Code wants to ${a.title}:`), code, btn("allow once", say("allow"), "go")); if (a.edits) box.append(btn("allow edits for this request", say("edits"))); for (const g of a.offers || []) box.append(btn(`allow ${g.edit ? "changes" : "looking"} anywhere in "${g.name}", for this request`, ready(() => { closeWindow(findWindow(key)); doCode(r, "folder", {n: a.n, answers: {folder: g.path}}); })));
+  if (a.offers?.some(g => g.edit)) box.append(el("p", "", "I can't undo changes made there, so only allow a folder you have a copy of.")); if (pile.length > 1) box.append(btn(`see all ${pile.length} waiting, and answer together`, ready(() => drawMany(r, pile)))); box.append(btn("no", say("no")));
   openWindow({title: "Allow this?", node: box}, key).classList.add("tall");
+}
+function drawMany(r, pile) { // everything in full, one yes for the lot. Only what's on this list is allowed
+  const box = el("div", "compose"), born = performance.now(); box.append(el("p", "", "Claude Code wants to do all of these. Anything that looks like publishing, deleting or sending isn't on this list, and asks by itself. Still, read any commands before you say yes."));
+  for (const x of pile) { const code = el("pre"); for (const l of x.detail.split("\n")) code.append(el("div", l.startsWith("==") ? "file" : l[0] === "+" ? "new" : l[0] === "-" ? "old" : "", l || " ")); box.append(el("b", "", x.title), code); }
+  box.append(btn(`allow these ${pile.length}`, () => { if (performance.now() - born < 700) return; closeWindow(findWindow("many")); doCode(r, "many", {answers: {all: pile.map(x => x.n)}}); }, "go"), btn("go back", () => closeWindow(findWindow("many")))); openWindow({title: `All ${pile.length} waiting`, node: box}, "many").classList.add("tall", "big");
 }
 async function oliveSays(r) { mic?.close(); mic = null; const mine = ++take, gone = () => mine !== take, sound = post("voice", JSON.stringify({code: r.id})).then(x => x.json()).catch(() => null); busy = true; clearTimeout(calmDown); feel("neutral"); setState("talking"); menu({"stop": cutOff}); const mineNow = nav.firstElementChild; show(said, "Olive: " + r.say); const s = await sound; if (gone()) return; await speak(r.say, !mute && audio && s?.sound ? decode(s.sound) : mute ? null : Promise.reject(0), mine); if (gone()) return; busy = false; lastTouch = clock; setState("idle"); if (nav.contains(mineNow)) afterNews(); }
 // requests waiting their turn. They start by themselves when the one before finishes well, and otherwise wait for a tap
@@ -85,7 +91,7 @@ function drawQueue(list, live) {
   for (const w of list) { box.append(el("pre", "", w.words)); if (!live) box.append(btn("send this one now", go(w.id, "next"), "go")); box.append(btn("drop it", go(w.id, "drop"))); }
   openWindow({title: `Waiting: ${list.length}`, node: box}, open ? queueKey : queueKey = "queue" + Date.now()).classList.add("tall");
 }
-let toSay = null; setInterval(() => { if (toSay && free()) { const r = toSay; toSay = null; oliveSays(r); } }, 700);
+let toSay = null; setInterval(() => { if (toSay?.state === "asking" && last?.ask?.n !== toSay.ask?.n) toSay = null; if (toSay && free()) { const r = toSay; toSay = null; oliveSays(r); } }, 700);
 async function checkCode() {
   clearTimeout(codeTimer); try {
     const o = await call("code"); last = o.request; devicesAsking = o.asking;
@@ -155,5 +161,5 @@ window.phoneDo = what => {
 // the pigeon's small panel over other apps shows what this page shows, and taps its buttons. It can't answer Claude Code's approval cards.
 const phoneButtons = () => [...nav.querySelectorAll("button:not(#move)")];
 window.phonePanel = () => ({you: you.textContent, said: said.textContent, reply: chat.findLast(([w]) => w !== "You")?.[1] || "", buttons: phoneButtons().map(b => b.textContent), call: inCall, ask: last?.state === "asking" ? last.say || "Claude Code needs your OK." : ""});
-window.phoneTap = name => { lastTouch = clock; if (name === "hang up") return hangUp(); phoneButtons().find(b => b.textContent === name)?.click(); };
+window.phoneTap = name => { lastTouch = clock; if (poem && name !== "hang up" && name !== "finish the recording") return; if (name === "hang up") return hangUp(); phoneButtons().find(b => b.textContent === name)?.click(); };
 window.phoneSend = text => { lastTouch = clock; text = String(text).trim(); if (text) sendTyped(text); else finish(); };

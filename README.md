@@ -6,7 +6,7 @@ A pigeon who lives on your own Windows computer and talks to you. You open Olive
 
 There's no Olive account, server or database. Everything stays on your computer.
 
-**This is 1.0, a test version, for Windows and Android only. Only its maker has used it so far, and no outside expert has checked its security.**
+**This is 1.0.1, a test version, for Windows and Android only. Only its maker has used it so far, and no outside expert has checked its security.**
 
 ## What you need
 
@@ -41,8 +41,22 @@ After that, use `Start Olive.cmd` and `Stop Olive.cmd`. To start Olive with Wind
 - Olive listens only on the computer itself. Tailscale passes it to your own devices, and each new device has to be approved by you. It's never opened to the internet.
 - The phone app stores one thing: the address. It gives the microphone only to that address.
 - Olive can only talk. Mabel works on a copy. Claude Code works on real files, and asks you before edits, commands, publishing and anything else beyond looking, unless you allow edits for that request.
-- Your voice never leaves the computer. The words go to Claude through your own Claude Code.
+- Your voice never leaves the computer, and ordinary chats keep no sound. The words go to Claude through your own Claude Code.
 - Chats are kept on the computer in `%LOCALAPPDATA%\OliveApp`, and you can search, delete or stop saving them in the app.
+
+## Poems
+
+Tap **poem** and speak. Olive stays silent until you tap done, however long you pause. Your recording is kept on your computer beside its words, laid out by where you paused, and the words light up as it plays. Olive tells you what they noticed about the rhythm, from the words and timings only: they can't hear your tone. You can correct, rename, copy or delete each one.
+
+## Permissions
+
+Claude Code may look around the folder you chose. For anything else it asks, and you can answer:
+
+- once, for that one step
+- for a whole folder, until that request finishes. Files that look like passwords or keys, hidden files and Olive's own safety files still ask
+- for everything waiting, from one list that shows it all
+
+Commands always ask. Anything that looks like publishing, deleting or sending can't be answered in a batch.
 
 ## The floating pigeon
 
@@ -76,6 +90,10 @@ You need a JDK 17 and the Android SDK with platform 35 and build tools 35.0.0. M
 ```
 
 The result is `android/build/Olive.apk`. An app signed with a different key won't install over this one, so remove the old one first.
+
+## How it was built
+
+The short version is in [`HISTORY.md`](HISTORY.md).
 
 ## Credits
 

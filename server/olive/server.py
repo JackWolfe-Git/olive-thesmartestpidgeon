@@ -2,11 +2,11 @@
 Hearing and speaking happen on this PC. Only the words go to Claude, through the owner's own Claude Code.
 Claude gets no tools here, so Olive can talk but can't touch files, websites or anything else.
 Listens on this PC only; Tailscale passes it on to the devices the owner has approved (devices.py).
-The words of your chats are kept on this PC in Olive's memory (memory.py), unless you switch saving off. Your voice never is. Attachments are kept for seven days."""
+The words of your chats are kept on this PC in Olive's memory (memory.py), unless you switch saving off. Your voice never is, apart from poems you choose to record (poems.py). Attachments are kept for seven days."""
 import base64, gc, io, json, mimetypes, os, pathlib, queue, re, subprocess, sys, threading, time, urllib.parse, wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import numpy as np
-import attachments, claude_code, jobs as work, memory as mem, show
+import attachments, claude_code, jobs as work, memory as mem, poems as poetry, show
 from devices import JOIN, SHUT, UNSURE, Devices
 from settings import CLAUDE, DATA, ENV, NAME, PORT, PROJECT
 
@@ -185,6 +185,7 @@ LISTEN = """
 
 ears, live, voice, marple, brain, jobs = Ears(), Live(), Voice("vctk.onnx", "p249"), Voice("alba.onnx"), Brain(), work.Jobs(PORT)
 door, code, memory = Devices(), claude_code.Code(), mem.Memory()
+poems = poetry.Poems(ears, [CLAUDE, "-p", "--model", "sonnet", "--effort", "low", "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--settings", mem.KEEP, "--disable-slash-commands", "--no-session-persistence"])
 def mabel_said(j): memory.heard(brain.chat, "Mabel Marple", j["text"]); brain.history.append(("Marple", j["text"]))
 jobs.tell = mabel_said; code.tell = lambda r: brain.history.append(("Claude Code", r["reply"]))  # so both are still in the chat after a refresh
 
@@ -242,6 +243,10 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.startswith("/draft/"):
             f = jobs.draft_file(urllib.parse.unquote(self.path[7:].split("?")[0])); return self.draft(f) if f else self.reply(404, {})
         if self.path == "/undo": return self.reply(200, UNDO, "text/html; charset=utf-8")
+        if self.path.startswith("/poem-sound/"):
+            try: f = poems.sound(self.path[12:])
+            except poetry.Problem: f = None
+            return self.reply(200, f[0].read_bytes(), f[1]) if f else self.reply(404, {})
         if self.path == "/olive.apk":  # the latest phone app, for approved devices only
             f = ROOT.parent / "app" / "Olive.apk"
             return self.reply(200, f.read_bytes(), "application/vnd.android.package-archive") if f.is_file() else self.reply(404, {})
@@ -253,7 +258,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self.let_in(self.path): return
         # The custom header stops other websites from using this.
         if self.headers.get("X-Olive") != "1" or not 0 <= size <= (attachments.MOST if self.path == "/attach" else LIMIT): self.close_connection = True; return self.reply(400, {"problem": "That was too big to send." if size > LIMIT else "The PC didn't understand that. Reload the page."})
-        data, job = self.rfile.read(size), {"/hear": self.hear, "/live": self.live, "/show": self.show, "/ask": self.ask, "/stop": self.stop, "/new": self.new, "/chat": self.chat, "/jobs": self.jobs, "/job": self.job, "/voice": self.voice, "/undo": self.undo, "/join": lambda _: self.reply(200, {"state": "yes"}), "/attach": self.attach, "/code": self.code, "/code-send": self.code_send, "/code-do": self.code_do, "/code-fresh": self.code_fresh, "/restart": self.restart, "/devices": lambda _: self.reply(200, door.all(self.who)), "/device": self.device, "/memory": self.memory, "/goals": lambda _: self.reply(200, {"list": memory.board(), "guide": (HERE / "setup-guide.md").read_text("utf-8-sig")}), "/line": self.line}.get(self.path)
+        data, job = self.rfile.read(size), {"/hear": self.hear, "/live": self.live, "/show": self.show, "/ask": self.ask, "/stop": self.stop, "/new": self.new, "/chat": self.chat, "/jobs": self.jobs, "/job": self.job, "/voice": self.voice, "/undo": self.undo, "/join": lambda _: self.reply(200, {"state": "yes"}), "/attach": self.attach, "/code": self.code, "/code-send": self.code_send, "/code-do": self.code_do, "/code-fresh": self.code_fresh, "/restart": self.restart, "/devices": lambda _: self.reply(200, door.all(self.who)), "/device": self.device, "/memory": self.memory, "/poems": self.poem, "/poem-part": self.poem_part, "/goals": lambda _: self.reply(200, {"list": memory.board(), "guide": (HERE / "setup-guide.md").read_text("utf-8-sig")}), "/line": self.line}.get(self.path)
         return job(data) if job else self.reply(404, {})
     def hear(self, data):
         try:
@@ -307,6 +312,12 @@ class Handler(BaseHTTPRequestHandler):
             elif do == "notes": assert len(str(q["text"])) < 20000; memory.write_notes(str(q["text"])); brain.stop()
         except Exception as e: print("memory failed:", repr(e)[:200], flush=True); return self.reply(400, {"problem": "The memory couldn't do that. Try again."})
         self.reply(200, {"found": found, "count": memory.count(), "saving": memory.get("saving", "yes") == "yes", "notes": memory.notes()})
+    def poem_try(self, run):
+        try: return self.reply(200, run())
+        except poetry.Problem as e: return self.reply(409, {"problem": str(e)})
+        except Exception as e: print("poems failed:", repr(e)[:300], flush=True); return self.reply(500, {"problem": "Something went wrong on the PC, so that didn't go through."})
+    def poem(self, data): self.poem_try(lambda: poems.do(json.loads(data)))
+    def poem_part(self, data): self.poem_try(lambda: poems.part(self.headers.get("X-Poem", ""), self.headers.get("X-Part", ""), data) or {"ok": True})
     def device(self, data):
         def go(q):
             if not door.decide(str(q.get("id")), str(q.get("do")), self.who): raise claude_code.Problem("That device isn't asking any more.")

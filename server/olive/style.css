@@ -146,3 +146,16 @@ button:focus-visible, input:focus-visible { outline: 3px solid #FFF; outline-off
 body:has(.win.big:not(.away)) #tabs { visibility: hidden; }
 .msg.claude { background: #000; color: #FFF; }
 .msg.claude b { color: #FFA500; }
+#quick { position: relative; } /* or the room's background is drawn over it */
+#poempad { position: fixed; inset: 0; z-index: 200; display: flex; flex-direction: column; justify-content: flex-end; }
+#poempad .sheet { box-sizing: border-box; width: min(100%, 34rem); max-height: 62dvh; overflow-y: auto; margin: 0 auto; padding: 1rem 1rem calc(1rem + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 0.6rem; border-top: 3px solid #000; background: #FFF; color: #000; }
+#poempad h2, #poempad p { margin: 0; padding: 0; text-align: center; white-space: normal; }
+#poempad .time { font-size: 3rem; font-weight: 700; line-height: 1.1; }
+#poempad .why { min-height: 2.9em; }
+#poempad .meter { height: 14px; border: 2px solid #000; } #poempad .meter i { display: block; height: 100%; width: 0; background: #B3140A; }
+#poempad button { min-height: 52px; border: 2px solid #000; background: #FFF; color: #000; font: 700 1rem "Courier New", monospace; } #poempad button.go { min-height: 72px; background: #000; color: #FFA500; font-size: 1.3rem; } #poempad button:disabled { opacity: 0.6; }
+.compose .poemrow { text-align: left; padding: 0.6rem 0.7rem; overflow-wrap: anywhere; }
+.poem audio { display: block; width: 100%; } .poem .why:empty { display: none; }
+.poem .lines { line-height: 1.7; overflow-wrap: anywhere; } .poem .lines .verse { margin-top: 1.2rem !important; } .poem small { display: block; font-size: 0.8rem; }
+.poem .pw { cursor: pointer; padding: 0.1rem 0; } .poem .pw.unsure { text-decoration: underline dotted 2px; text-underline-offset: 4px; } .poem .pw.now { background: #FFA500; box-shadow: 0 0 0 2px #FFA500; }
+.poem .noticed { display: flex; flex-direction: column; gap: 0.5rem; padding-top: 0.6rem; border-top: 2px solid #000; } .poem .noticed:empty { display: none; }

@@ -39,7 +39,7 @@ m = re.search(r"olive\.draw\(t, dt, (POSE\[.*\]), placeOlive\(T\)\);", t); t = t
 # while a job is on, Marple works away quietly at the back
 sub('POSE["needs you"], placeMarple(T));', 'POSE["needs you"], placeMarple(T)); if (working && state !== MARPLE) marple.draw(t, dt, POSE.thinking, {...BACK, z: 1, air: still ? 0 : Math.max(0, Math.sin(t * 2.1) - .93) * 60});')
 a, b = t.index("// ---------- the voices ----------"), t.index('addEventListener("pointerdown"')
-t = t[:a] + "\n".join((src / f).read_text("utf-8") for f in ("feelings.js", "windows.js", "chat.js")) + "\n" + (d / "jobs.js").read_text("utf-8") + "\n" + (d / "code.js").read_text("utf-8") + '\ndocument.documentElement.dataset.ready = "yes";' + "\n" + t[b:]
+t = t[:a] + "\n".join((src / f).read_text("utf-8") for f in ("feelings.js", "windows.js", "chat.js")) + "\n" + (d / "jobs.js").read_text("utf-8") + "\n" + (d / "code.js").read_text("utf-8") + "\n" + (d / "poems.js").read_text("utf-8") + '\ndocument.documentElement.dataset.ready = "yes";' + "\n" + t[b:]
 # the page around her
 sub('<canvas class="bird" id="marple" role="img" aria-label="Marple the pigeon"></canvas></div>', '<canvas class="bird" id="marple" role="img" aria-label="Mabel Marple the pigeon"></canvas><canvas id="fx" aria-hidden="true"></canvas><div id="tabs" hidden></div><div id="windows"></div></div>\n<div id="log" role="log" hidden></div>')
 sub('<p id="said" aria-live="polite"></p>', '<p id="you"></p>\n<p id="said" aria-live="polite"></p>')
