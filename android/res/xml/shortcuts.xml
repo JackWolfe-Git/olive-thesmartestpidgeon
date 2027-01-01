@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+  <shortcut android:shortcutId="setup" android:enabled="true" android:icon="@mipmap/icon" android:shortcutShortLabel="@string/setup">
+    <intent android:action="app.olive.SETUP" android:targetPackage="app.olive.pidgeon" android:targetClass="app.olive.MainActivity"/>
+  </shortcut>
+  <shortcut android:shortcutId="bird" android:enabled="true" android:icon="@mipmap/icon" android:shortcutShortLabel="@string/bird">
+    <intent android:action="app.olive.BIRD" android:targetPackage="app.olive.pidgeon" android:targetClass="app.olive.MainActivity"/>
+  </shortcut>
+</shortcuts>

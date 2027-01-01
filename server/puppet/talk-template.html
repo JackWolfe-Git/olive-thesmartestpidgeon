@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Olive and Marple</title>
+<style>
+body { margin: 0; min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; background: #FFA500; color: #000; font-family: "Courier New", monospace; overflow: hidden; }
+#bg { position: fixed; inset: 0; width: 100%; height: 100%; }
+#room { flex: 1; min-height: 0; position: relative; }
+.bird, .shadow { position: absolute; left: 0; bottom: 0; transform-origin: 50% 100%; pointer-events: none; }
+.shadow { border-radius: 50%; background: radial-gradient(closest-side, rgba(90, 35, 0, 0.55), transparent); transform-origin: 50% 50%; }
+nav { position: relative; display: flex; flex-wrap: wrap; justify-content: center; gap: 0.5rem; padding: 1rem; }
+button { min-height: 44px; padding: 0 0.9rem; border: 1px solid #000; background: #FFA500; color: #000; font: inherit; }
+button[aria-pressed="true"] { background: #000; color: #FFA500; }
+#said { position: relative; min-height: 4.2em; margin: 0; padding: 0 1rem; text-align: center; line-height: 1.4; }
+#said span { background: #000; color: #FFF; padding: 0.15em 0.4em; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.credit { position: relative; margin: 0; padding: 0 1rem 0.6rem; text-align: center; font-size: 0.7rem; }
+</style>
+</head>
+<body>
+<canvas id="bg" aria-hidden="true"></canvas>
+<div id="room"><div class="shadow"></div><canvas class="bird" id="olive" role="img" aria-label="Olive the pigeon"></canvas><div class="shadow"></div><canvas class="bird" id="marple" role="img" aria-label="Marple the pigeon"></canvas></div>
+<p id="said" aria-live="polite"></p>
+<nav aria-label="Things to say"></nav>
+<p class="credit"><span>Demo: nothing real happens. </span>Voices: Piper, VCTK p249 and Alba, CC BY 4.0.</p>
+<script>
+// Photo puppet: one real photo per bird, bent by code. No generated images.
+const STATES = ["idle", "listening", "thinking", "talking", "needs you", "marple checks in"], MARPLE = STATES[5], BIRDS = __BIRDS__, SCENES = __SCENES__, CLIPS = __CLIPS__;
+const freeze = /^#(.+)@([\d.]+)$/.exec(decodeURIComponent(location.hash)), $ = q => document.querySelector(q), nav = $("nav"), room = $("#room");
+let still = !freeze && matchMedia("(prefers-reduced-motion: reduce)").matches, state = freeze ? freeze[1] : "idle", since = 0, clock = 0;
+// The device asks for less movement: start still, and let the person choose.
+if (still) { const b = document.createElement("button"); b.id = "move"; b.textContent = "let them move"; b.onclick = () => { still = !still; b.textContent = still ? "let them move" : "keep still"; }; nav.append(b); }
+
+// ---------- small maths ----------
+const hash = n => { const s = Math.sin(n * 127.1 + 11.7) * 43758.5; return s - Math.floor(s); }, clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), mix = (a, b, f) => a + (b - a) * f, ease = f => f * f * (3 - 2 * f);
+// Pigeons hold dead still, then snap: 65 ms, a hair of overshoot, at uneven times. Every part of one snap moves together.
+const look = (t, gap, seed) => { let i = Math.floor(t / gap); const at = n => (n + .1 + .7 * hash(n * 3.1 + seed)) * gap; if (t < at(i)) i--; const x = t - at(i), f = clamp(x / .065), e = ease(f) + (f === 1 ? .14 * Math.exp(-(x - .065) * 22) * Math.sin((x - .065) * 48) : 0), v = (n, c) => hash(n * 7.3 + c * 31 + seed) * 2 - 1; return c => mix(v(i - 1, c), v(i, c), e); };
+const burst = (t, gap, len, seed) => { const i = Math.floor(t / gap), x = t - (i + .8 * hash(i + seed)) * gap; return x > 0 && x < len ? Math.sin(x / len * Math.PI) : 0; };
+// Stand-in for a real voice until the talking app exists: phrases with gaps.
+const voice = t => clamp(Math.sin(t * 1.3) * 1.6 + .9) * (.45 + .55 * Math.abs(Math.sin(t * 8.1) * Math.sin(t * 5.3 + 1)));
+// How loud each bird is right now, read from the sound itself.
+const loud = {olive: 0, marple: 0}; let speaker = null;
+const thrust = t => { const b = (t * 2.6) % 1; return b < .2 ? ease(b / .2) : 1 - ease((b - .2) / .8); };
+
+const POSE = {
+  idle: t => { const l = look(t, 1.0, 1); return {head: l(0) * .15, nod: l(1) * 13, yaw: Math.max(0, l(2)) * .34, sway: Math.sin(t * .8) * .022, ruffle: burst(t, 8, .55, 3), tail: burst(t, 8, .9, 3) * .06}; },
+  listening: t => { const l = look(t, 1.9, 2); return {head: .13 + l(0) * .06, nod: 15 + l(1) * 5, yaw: .1 + Math.max(0, l(2)) * .15, lean: .05}; },
+  thinking: t => { const l = look(t, .55, 3); return {head: -.08 + l(0) * .2, nod: l(1) * 16, yaw: Math.max(0, l(2)) * .4, sway: Math.sin(t * 1.7) * .025, tail: burst(t, 1.7, .25, 5) * .08}; },
+  talking: (t, who) => { const l = look(t, 1.2, 4), v = loud[who]; return {head: l(0) * .1 + v * .07, nod: v * 20 + thrust(t) * v * 8 - 4, yaw: Math.max(0, l(2)) * .22, puff: v * .07, sway: Math.sin(t * 1.1) * .012}; },
+  "needs you": t => { const l = look(t, .5, 6); return {head: l(0) * .2, nod: 8 + l(1) * 12, yaw: .1 + Math.max(0, l(2)) * .32, lean: .02}; },
+};
+
+// ---------- the birds ----------
+const VS = `attribute vec2 p; varying vec2 uv; uniform vec2 size, fit; uniform float head, nod, yaw, breath, puff, ruffle, tail, lean, time, chestR; uniform vec2 chest, tailC, tailX, neck, neckX, neckY, foot, leanY;
+float ramp(vec2 e, float x) { x = clamp((x - e.x) / (e.y - e.x), 0., 1.); return x*x*(3. - 2.*x); }
+vec2 turn(vec2 v, vec2 c, float a) { float s = sin(a), k = cos(a); v -= c; return c + vec2(k*v.x - s*v.y, s*v.x + k*v.y); }
+void main() { uv = p / size; vec2 q = p; float body = exp(-dot(p - chest, p - chest) / chestR), throat = exp(-dot(p - neck, p - neck) / (chestR * .4));
+  q += (p - chest) * breath * body + (p - neck) * puff * throat + ruffle * body * size.x * .006 * vec2(sin(time * 80. + p.y * .06), cos(time * 70. + p.x * .05));
+  q = turn(q, tailC, tail * ramp(tailX, p.x));
+  float n = ramp(neckY, p.y) * ramp(neckX, p.x);
+  q.x -= (q.x - neck.x) * yaw * n; q = turn(q, neck, head * n); q += vec2(nod, abs(nod) * .25) * n;
+  q = turn(q, foot, lean * ramp(leanY, p.y));
+  gl_Position = vec4((q / size * 2. - 1.) * fit * vec2(1., -1.) + vec2(0., fit.y - 1.), 0., 1.); }`;
+const FS = `precision highp float; varying vec2 uv; uniform sampler2D t; uniform vec2 size; uniform float lid; uniform vec2 eye, eyeR; uniform vec3 lidA, lidB;
+void main() { vec4 c = texture2D(t, uv); vec2 e = (uv * size - eye) / eyeR;
+  if (dot(e, e) < 1. && e.y < lid * 2. - 1.) c.rgb = mix(lidA, lidB, smoothstep(.0, .25, abs(e.y - lid * 2. + 1.1)));
+  gl_FragColor = vec4(c.rgb * c.a, c.a); }`;
+function program(canvas, vs, fs, opts) {
+  const gl = canvas.getContext("webgl", {preserveDrawingBuffer: !!freeze, ...opts}), prog = gl.createProgram(), seen = {};
+  for (const [type, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(s)); gl.attachShader(prog, s); }
+  gl.bindAttribLocation(prog, 0, "p"); gl.linkProgram(prog); if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(prog)); gl.useProgram(prog);
+  const at = n => n in seen ? seen[n] : seen[n] = gl.getUniformLocation(prog, n), set = o => { for (const [k, x] of Object.entries(o)) x.length ? gl["uniform" + x.length + "fv"](at(k), x) : gl.uniform1f(at(k), x); };
+  const mesh = v => { gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(v), gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0); return v.length / 2; };
+  return {gl, set, mesh};
+}
+function puppet(name) {
+  const B = BIRDS[name], {W, H, dir} = B, canvas = $("#" + name), shadow = canvas.previousElementSibling, {gl, set, mesh} = program(canvas, VS, FS), N = 40, v = [], now = {head: 0, nod: 0, yaw: 0, puff: 0, ruffle: 0, tail: 0, lean: 0};
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) for (const [a, b] of [[0,0],[1,0],[0,1],[1,0],[1,1],[0,1]]) v.push((x + a) * W / N, (y + b) * H / N);
+  const count = mesh(v); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); set({size: [W, H], ...B.at});
+  const bird = {ready: false,
+    draw(t, dt, pose, at) { // at: where it stands. x, y are shares of the room; air is pixels off the ground
+      const rw = room.clientWidth, rh = room.clientHeight, S = Math.min(rw, rh * .8), d = Math.min(2, devicePixelRatio || 1), c = Math.round(S * d);
+      canvas.style.display = shadow.style.display = at.hide ? "none" : ""; if (at.hide || !bird.ready) return;
+      if (canvas.width !== c) { canvas.width = canvas.height = c; canvas.style.width = canvas.style.height = S + "px"; } gl.viewport(0, 0, c, c);
+      const sq = at.squash || 0, x = at.x * rw - S / 2, y = -at.y * rh;
+      canvas.style.transform = `translate(${x}px, ${y - (at.air || 0)}px) rotate(${at.tilt || 0}rad) scale(${at.s * (1 + sq * .7)}, ${at.s * (1 - sq)})`; canvas.style.zIndex = at.z;
+      const w = S * .42, far = clamp(1 - (at.air || 0) / (rh * .4), .25); shadow.style.width = w + "px"; shadow.style.height = w * .2 + "px"; shadow.style.zIndex = at.z; shadow.style.opacity = far;
+      shadow.style.transform = `translate(${at.x * rw - w / 2 + (B.at.foot[0] / W - .5) * S * .9 * at.s}px, ${y - S * at.s * B.toe + w * .1}px) scale(${at.s * far})`;
+      const want = {head: 0, nod: 0, yaw: 0, puff: 0, ruffle: 0, tail: 0, lean: 0, ...pose(t + B.offset, name)}, k = freeze || still ? 1 : 1 - Math.exp(-dt * 45), sway = still ? 0 : want.sway || 0;
+      for (const n in now) now[n] += (want[n] - now[n]) * k;
+      // The body sways but the head stays put in space, like a real pigeon's.
+      const reach = Math.abs(B.at.foot[1] - B.at.neckY[1]), px = W / 802, fit = Math.min(1, W / H) * .9;
+      set({fit: [fit, fit * H / W], time: t % 60, breath: Math.sin(t * 2.4) * .02, puff: now.puff, ruffle: now.ruffle, yaw: now.yaw, head: (now.head - sway) * dir, tail: now.tail * dir, lean: (now.lean + sway) * dir, nod: (now.nod * px - sway * reach) * dir, lid: burst(t + B.offset, 2.7, .12, 9)});
+      gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); gl.drawArrays(gl.TRIANGLES, 0, count);
+    }};
+  const image = new Image(); bird.loaded = new Promise(done => image.onload = () => {
+    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture()); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+    for (const [k, x] of [[gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_MIN_FILTER, gl.LINEAR]]) gl.texParameteri(gl.TEXTURE_2D, k, x);
+    bird.ready = true; done(); });
+  image.src = B.img; return bird;
+}
+
+// ---------- where they stand ----------
+const HOME = {x: .5, y: .08, s: 1}, NEAR = {x: .47, y: .02, s: 1.12}, ASIDE = {x: .24, y: .2, s: .56}, BACK = {x: .76, y: .42, s: .34}, FRONT = {x: .74, y: .03, s: .66}, OFF = {x: 1.5, y: .42, s: .34};
+const blend = (a, b, f) => ({x: mix(a.x, b.x, f), y: mix(a.y, b.y, f), s: mix(a.s, b.s, f)}), landing = x => x < 0 ? 0 : .2 * Math.exp(-9 * x) * Math.cos(20 * x), crouch = (x, len) => x > 0 && x < len ? .14 * ease(x / len) : 0;
+let oliveAt = HOME, oliveFrom = HOME, marpleAt = null, marpleFrom = null;
+const LAND = 1.95;
+function placeOlive(T) {
+  const to = state === MARPLE ? ASIDE : state === "needs you" ? NEAR : HOME, f = still ? 1 : clamp(T / .5), rh = room.clientHeight, moved = Math.abs(to.x - oliveFrom.x) + Math.abs(to.s - oliveFrom.s) > .01;
+  oliveAt = blend(oliveFrom, to, ease(f)); const p = {...oliveAt, z: 2, air: moved && f < 1 ? Math.abs(Math.sin(f * Math.PI * 2)) * rh * .035 : 0, squash: moved ? landing(T - .5) * .5 : 0};
+  if (state === MARPLE && !still) { const x = T - LAND; if (x > 0 && x < .24) p.air = Math.sin(x / .24 * Math.PI) * rh * .045; p.squash += landing(x - .24) * .6; } // startled when Marple lands
+  if (state === "needs you" && !still) { const x = T % 2.6 - 1; if (x > 0 && x < .44) p.air = Math.abs(Math.sin(x / .22 * Math.PI)) * rh * .03; }
+  return p;
+}
+function placeMarple(T) { // hop in small at the back, look about, crouch, leap to the front
+  const rh = room.clientHeight, arc = (a, b, f, h) => ({...blend(a, b, f), air: 4 * f * (1 - f) * h * rh, tilt: (f - .5) * .22 * (f > 0 && f < 1 ? 1 : 0), squash: f > 0 && f < 1 ? -.07 : 0});
+  if (state === MARPLE) {
+    if (still) return marpleAt = {...FRONT, z: 3};
+    let p; if (T < .5) p = {...arc(OFF, BACK, T / .5, .12), z: 1}; else if (T < 1.4) p = {...BACK, squash: landing(T - .5) + crouch(T - 1.24, .16), z: 1};
+    else if (T < LAND) { const f = (T - 1.4) / (LAND - 1.4); p = {...arc(BACK, FRONT, f, .2), z: f > .35 ? 3 : 1}; } else p = {...FRONT, squash: landing(T - LAND), z: 3};
+    return marpleAt = p;
+  }
+  if (!marpleFrom || still || T > .6) { marpleAt = null; return {hide: true}; }
+  return T < .12 ? {...marpleFrom, squash: crouch(T, .12)} : {...arc(marpleFrom, {...marpleFrom, x: 1.6}, (T - .12) / .48, .16), z: marpleFrom.z};
+}
+
+// ---------- the room ----------
+const BG = `precision highp float; uniform vec2 res; uniform float dpr, ph, t, energy, edge, spin, side, open; uniform vec3 r0, r1, r2;
+vec2 swirl(vec2 q, float p) { for (int i = 1; i < 5; i++) { float n = float(i); q += .62 / n * vec2(sin(n * q.y * 1.1 + p * 1.3 + n * 1.7), cos(n * q.x * 1.2 - p + n * 2.3)); } return q; } // slow liquid
+float wave(vec2 c, vec3 r) { float a = t - r.z; return a < 0. || a > 3. ? 0. : exp(-pow((length(c - r.xy) - a * 460.) / 42., 2.)) * exp(-a * 1.5); }
+void main() { vec2 px = gl_FragCoord.xy / dpr; px.y = res.y - px.y; const float cell = 9.;
+  vec2 c = (floor(px / cell) + .5) * cell, w = swirl(c / 150. + vec2(0., ph * .4), ph * 1.6), o = .5 + .5 * vec2(sin(w.y * 1.4), cos(w.x * 1.4));
+  float f = .5 + .25 * (sin(w.x * 1.5) + cos(w.y * 1.3 + w.x * .5)), wv = wave(c, r0) + wave(c, r1) + wave(c, r2), k = smoothstep(.2, 1., f * .85 + energy * .2 + wv * .5);
+  vec2 q = abs(px - res * .5) - (res * .5 - 30.); float d = max(0., 30. - length(max(q, 0.)) - min(max(q.x, q.y), 0.)), ang = atan(px.y - res.y * .5, px.x - res.x * .5);
+  float sweep = smoothstep(0., .35, open * 1.4 - (1. - px.y / res.y)), glow = edge * (1. - spin * .75) + spin * (pow(.5 + .5 * cos(ang - t * 3.), 5.) + pow(.5 + .5 * cos(ang - t * 3. + 3.14), 9.) * .6) * .9;
+  glow *= mix(1., smoothstep(.1, .95, px.x / res.x) * 1.1, side) * sweep;
+  float width = 10. + 34. * glow * (.45 + 1.1 * (.5 + .25 * (sin(px.x / 97. + ph * 5. + sin(px.y / 71. - ph * 3.)) + sin(px.y / 113. - ph * 4.))));
+  float halo = exp(-d / (width * 2.6)) * glow, rim = exp(-d / width) * glow; k = clamp(k + halo * .5, 0., 1.);
+  float rad = cell * (.03 + .43 * k), m = smoothstep(rad + .8, rad - .8, length(px - c - (o - .5) * cell * .9));
+  vec3 col = mix(vec3(1., .60, 0.), vec3(1., .70, .10), smoothstep(.9, 0., length((px - res * vec2(.5, .42)) / res.y)));
+  col = mix(col, mix(vec3(.96, .50, 0.), vec3(1., .84, .38), smoothstep(.35, .95, k + wv * .5)), m * .8);
+  col = mix(col, mix(vec3(1., .34, .02), vec3(.86, .22, .02), side), clamp(halo * .85, 0., .9)); col = mix(col, mix(vec3(1., .95, .74), vec3(1., .88, .62), side), clamp(rim * 1.15, 0., 1.));
+  gl_FragColor = vec4(col, 1.); }`;
+const sky = program($("#bg"), "attribute vec2 p; void main() { gl_Position = vec4(p, 0., 1.); }", BG, {alpha: false}), mood = {energy: 0, edge: 0, spin: 0, side: 0, speed: .1}, ripples = [[0, 0, -9], [0, 0, -9], [0, 0, -9]];
+sky.mesh([-1, -1, 3, -1, -1, 3]); let flow = 3, fine = Math.min(1.25, devicePixelRatio || 1), slow = 0, skip = false;
+const MOOD = {
+  idle: t => ({energy: .1, edge: .3 + .12 * Math.sin(t * .9), speed: .07}),
+  listening: t => ({energy: .5, edge: .7 + .55 * voice(t + 9), speed: .14}),
+  thinking: () => ({energy: .7, edge: .7, spin: 1, speed: .4}),
+  talking: () => ({energy: .3 + loud.olive * 1.1, edge: .3 + .9 * loud.olive, speed: .2}),
+  "needs you": t => ({energy: .5, edge: .5 + .9 * Math.pow(.5 + .5 * Math.sin(t * 5), 2), speed: .18}),
+  [MARPLE]: () => ({energy: .3 + (loud.marple + loud.olive) * .9, edge: .4 + .9 * (loud.marple + loud.olive), side: speaker === "olive" ? 0 : 1, speed: .16}),
+};
+const ripple = (x, y) => { ripples.shift(); ripples.push([x, y, clock]); };
+function drawRoom(t, dt) {
+  const c = $("#bg"), W = innerWidth, H = innerHeight, w = Math.round(W * fine), h = Math.round(H * fine); if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } sky.gl.viewport(0, 0, w, h);
+  const want = {energy: 0, edge: 0, spin: 0, side: 0, speed: .1, ...MOOD[state](t)}, k = freeze || still ? 1 : 1 - Math.exp(-dt * 12); for (const n in mood) mood[n] += (want[n] - mood[n]) * k; flow += dt * mood.speed;
+  const hello = still ? 0 : 1.3 * Math.exp(-t * 1.6); // the edges light up when the room opens
+  sky.set({res: [W, H], dpr: fine, ph: flow, t, open: still ? 1 : clamp(t / .8), energy: mood.energy, edge: mood.edge + hello, spin: mood.spin, side: mood.side, r0: ripples[0], r1: ripples[1], r2: ripples[2]}); sky.gl.drawArrays(sky.gl.TRIANGLES, 0, 3);
+}
+
+// ---------- running it ----------
+const olive = puppet("olive"), marple = puppet("marple"); let landed = false, skipped = 0;
+function setState(s) { if (s === state) return; oliveFrom = oliveAt; marpleFrom = marpleAt; state = s; since = clock; landed = false; ripple(innerWidth / 2, room.clientHeight * .6); if (still) frame(clock, 0); }
+function frame(t, dt) {
+  hear(dt);
+  const T = t - since; if (state === MARPLE && !landed && T >= LAND) { landed = true; if (!still) ripple(innerWidth * FRONT.x, room.clientHeight * .96); }
+  if (skip) skipped += dt; else { drawRoom(t, dt + skipped); skipped = 0; } if (slow > .018 && dt) skip = !skip; else skip = false; // birds first: a struggling phone redraws the room every other frame
+  olive.draw(t, dt, POSE[state === MARPLE ? (speaker === "olive" ? "talking" : T > .3 && T < LAND + .8 ? "needs you" : "listening") : state], placeOlive(T));
+  marple.draw(t, dt, speaker === "marple" ? POSE.talking : T > LAND + .5 ? POSE.listening : POSE["needs you"], placeMarple(T));
+}
+// ---------- the voices ----------
+let audio, ear, wave, playing = null, take = 0, mute = false; const clips = {}, said = $("#said");
+function hear(dt) { let v = 0; if (speaker && mute) v = voice(clock); else if (speaker && ear) { ear.getFloatTimeDomainData(wave); let sum = 0; for (const x of wave) sum += x * x; v = clamp(Math.sqrt(sum / wave.length) * 7); } for (const n in loud) { const w = n === speaker ? v : 0; loud[n] += (w - loud[n]) * (1 - Math.exp(-dt * (w > loud[n] ? 40 : 14))); } }
+async function wake() { try { if (!audio) { audio = new AudioContext(); ear = audio.createAnalyser(); ear.fftSize = 1024; wave = new Float32Array(1024); ear.connect(audio.destination); } await Promise.race([audio.resume(), rest(.8)]); mute = audio.state !== "running"; } catch { mute = true; } note(); }
+const note = () => { $(".credit span").textContent = mute ? "No sound in this viewer: open the page in Chrome to hear them. " : "Demo: nothing real happens. "; };
+const bytes = uri => Uint8Array.from(atob(uri.split(",")[1]), c => c.charCodeAt(0)).buffer; // no fetch: some viewers block it
+const caption = (who, text) => { const s = document.createElement("span"); s.textContent = `${who}: ${text}`; said.replaceChildren(s); };
+const rest = s => new Promise(r => setTimeout(r, s * 1000));
+async function say(who, text) {
+  const mine = take; if (!mute) try { clips[text] ||= await audio.decodeAudioData(bytes(CLIPS[text])); } catch { mute = true; note(); } if (mine !== take) return;
+  caption(who, text); if (mute) { speaker = who.toLowerCase(); await rest(text.length * .06); if (mine === take) speaker = null; return; } const s = playing = audio.createBufferSource(); s.buffer = clips[text]; s.connect(ear); speaker = who.toLowerCase(); s.start(); await new Promise(r => s.onended = r); if (mine === take) speaker = null;
+}
+function hush() { take++; try { playing?.stop(); } catch {} speaker = null; said.replaceChildren(); }
+const menu = (names, pick) => { nav.querySelectorAll("button:not(#move)").forEach(b => b.remove()); names.slice().reverse().forEach(n => { const b = document.createElement("button"); b.textContent = n; b.onclick = () => pick(n); nav.prepend(b); }); };
+const home = () => menu(Object.keys(SCENES), async n => { hush(); await wake(); caption("You", n); play(SCENES[n]); });
+async function play(steps) {
+  const mine = take, gone = () => mine !== take; home();
+  for (const [what, arg] of steps) {
+    if (what === "listen") { setState("listening"); await rest(arg); }
+    else if (what === "think") { setState("thinking"); await rest(arg); }
+    else if (what === "marple in") { setState(MARPLE); await rest(still ? .3 : LAND + .35); }
+    else if (what === "marple out") { await rest(.5); if (!gone()) setState("idle"); }
+    else if (what === "ask") { menu(Object.keys(arg), async n => { hush(); await wake(); caption("You", n); play(arg[n]); }); return; }
+    else { if (what === "alert") setState("needs you"); else if (state !== MARPLE) setState("talking"); await say(what === "marple" ? "Marple" : "Olive", arg); if (!gone()) await rest(.3); }
+    if (gone()) return;
+  }
+  if (state !== MARPLE) setState("idle"); await rest(1.5); if (!gone()) said.replaceChildren();
+}
+home();
+addEventListener("pointerdown", e => { if (!e.target.closest("button")) ripple(e.clientX, e.clientY); });
+Promise.all([olive.loaded, marple.loaded]).then(() => {
+  if (freeze) { clock = +freeze[2]; if (state === MARPLE && clock > LAND) { clock = LAND; ripple(innerWidth * FRONT.x, room.clientHeight * .96); landed = true; clock = +freeze[2]; } return frame(clock, 0); }
+  let last = performance.now(), drawn = -1;
+  requestAnimationFrame(function loop(ms) {
+    const dt = Math.min(.1, Math.max(0, (ms - last) / 1000)); last = ms;
+    if (still) { if (ms - drawn > 500) { drawn = ms; frame(clock, 0); } }
+    else if (!document.hidden) { clock += dt; frame(clock, dt); slow = mix(slow, dt, .05); if (slow > .026 && fine > .6 && clock > 1.5) { fine *= .75; slow = .016; } } // struggling phone: draw the room coarser
+    requestAnimationFrame(loop);
+  });
+});
+</script>
+</body>
+</html>

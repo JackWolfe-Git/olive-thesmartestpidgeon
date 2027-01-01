@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <color name="orange">#FFA500</color>
+  <string name="setup">Setup and address</string>
+  <string name="bird">Floating pigeon</string>
+  <string name="bird_about">Keeps the pigeon on screen when you leave Olive. It takes a screenshot only when you tap for one, and shows you it before sending it to your own PC. It doesn\'t read your screen or tap things for you.</string>
+  <style name="Olive" parent="@android:style/Theme.Material.Light.NoActionBar">
+    <item name="android:windowBackground">@color/orange</item>
+    <item name="android:statusBarColor">#000000</item>
+    <item name="android:navigationBarColor">#000000</item>
+    <item name="android:colorAccent">#000000</item>
+  </style>
+</resources>

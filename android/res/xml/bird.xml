@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only what the pigeon needs: pictures when you ask. It can't read what's in windows, and asks for no events. -->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android" android:accessibilityFeedbackType="feedbackGeneric" android:canRetrieveWindowContent="false" android:canTakeScreenshot="true" android:description="@string/bird_about" android:settingsActivity="app.olive.MainActivity"/>
