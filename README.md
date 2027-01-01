@@ -1,10 +1,28 @@
+THIS IS A WORK IN PROGRESS. 
+
+THIS IS JUST A LAYER BETWEEN YOUR PHONE AND SERVICES YOU COULD USUALLY REACH ON A LAPTOP.
+
+OLIVE IS NOT YOUR FRIEND.
+
+a stochastic parrot cannot think, a flock of pidgeons are not real pigeons 
+
+a computer can never be held accountable, therefore a computer must never make a management decision
+
+Open source, not for profit, APK bridge to agentic CLI, with personality, poetry and pidgeons
+
+contact ginger@deadmanifesto.com for inquiries
+contact legal@deadmanifesto.com for requests
+
+
 # Olive, the smartest pidgeon
 
-Founded at midnight, New Year 2027. Mabel, the other pigeon, would like it noted that it's spelt "pigeon".
+Founded at midnight, New Year 2027. Mabel, the other pidgeon, would like it noted that it's spelt "pigeon".
 
-A pigeon who lives on your own Windows computer and talks to you. You open Olive from your phone, talk out loud, and Olive answers out loud. For real work, Olive hands jobs to a colleague, Mabel, or to Claude Code, and nothing is changed until you tap yes.
+A pidgeon who lives on your own Windows computer and talks to you. You open Olive from your phone, talk out loud, and Olive answers out loud. For real work, Olive hands jobs to a colleague, Mabel, or to full access agents from any service you can plug in, and nothing is changed until you tap yes.
 
 There's no Olive account, server or database. Everything stays on your computer.
+
+The current design for this system has capability to link to Claude code. This will eventually be expanded to be able to access every free and paid agentic chatbot system that you'd like.
 
 **This is 1.1.0, a test version, for Windows and Android only. Only its maker has used it so far, and no outside expert has checked its security.**
 
